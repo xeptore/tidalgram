@@ -3,7 +3,6 @@ version: "3"
 vars:
   VERSION: 19
   GOLANGCI_LINT_VERSION: v2.15.0
-  GOCONDENSE_VERSION: v0.4.3
   UNCONVERT_VERSION: v0.0.0-20261020133855-975dd2843474
   MODERNIZE_VERSION: v0.53.0
   GOVULNCHECK_VERSION: v1.10.0
@@ -81,12 +80,6 @@ tasks:
     desc: Format Go code and condense function signatures
     cmds:
       - task: fmt
-      - task: condense
-
-  condense:
-    desc: Condense Go function signatures to at most 100 characters where possible
-    cmds:
-      - go run github.com/abemedia/gocondense/cmd/gocondense@{{.GOCONDENSE_VERSION}} --max-len 100 ./...
 
   unconvert:
     desc: Remove unnecessary Go type conversions
