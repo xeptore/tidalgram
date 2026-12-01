@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -422,5 +423,5 @@ func extractMessageLinks(msg *gotgbot.Message) []types.Link {
 		out = append(out, link)
 	}
 
-	return out[:len(out):len(out)]
+	return slices.Clip(out)
 }

@@ -116,19 +116,17 @@ func (d *Downloader) playlist(ctx context.Context, logger zerolog.Logger, id str
 				}
 
 				return types.StoredTrack{
-					Track: types.Track{
-						Artists:      track.Artists,
-						Title:        track.Title,
-						TrackNumber:  track.TrackNumber,
-						VolumeNumber: track.VolumeNumber,
-						Duration:     track.Duration,
-						Version:      track.Version,
-						CoverID:      track.CoverID,
-						Ext:          ext,
-						Quality:      quality,
-					},
-					AlbumTitle:  album.Title,
-					ReleaseDate: album.ReleaseDate,
+					Artists:      track.Artists,
+					Title:        track.Title,
+					TrackNumber:  track.TrackNumber,
+					VolumeNumber: track.VolumeNumber,
+					Duration:     track.Duration,
+					Version:      track.Version,
+					CoverID:      track.CoverID,
+					Ext:          ext,
+					Quality:      quality,
+					AlbumTitle:   album.Title,
+					ReleaseDate:  album.ReleaseDate,
 				}, nil
 			})
 		})

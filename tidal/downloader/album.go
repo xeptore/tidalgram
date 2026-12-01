@@ -136,17 +136,15 @@ func (d *Downloader) album(ctx context.Context, logger zerolog.Logger, id string
 					}
 
 					return types.StoredAlbumTrack{
-						Track: types.Track{
-							Artists:      track.Artists,
-							Title:        track.Title,
-							TrackNumber:  track.TrackNumber,
-							VolumeNumber: track.VolumeNumber,
-							Duration:     track.Duration,
-							Version:      track.Version,
-							CoverID:      album.CoverID,
-							Ext:          ext,
-							Quality:      quality,
-						},
+						Artists:      track.Artists,
+						Title:        track.Title,
+						TrackNumber:  track.TrackNumber,
+						VolumeNumber: track.VolumeNumber,
+						Duration:     track.Duration,
+						Version:      track.Version,
+						CoverID:      album.CoverID,
+						Ext:          ext,
+						Quality:      quality,
 					}, nil
 				})
 			})

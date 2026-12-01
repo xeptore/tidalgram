@@ -1,7 +1,8 @@
 package ptr
 
+//go:fix inline
 func Of[T any](t T) *T {
-	return &t
+	return new(t)
 }
 
 func ValueOr[T any](t *T, or T) T {

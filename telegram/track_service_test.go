@@ -776,22 +776,20 @@ func testPeer() telegram.InputPeer {
 
 func testMeta(title string) types.StoredTrack {
 	return types.StoredTrack{
-		Track: types.Track{
-			Artists: []types.TrackArtist{{
-				Name: "Artist",
-				Type: types.ArtistTypeMain,
-			}},
-			Title:        title,
-			Duration:     12,
-			TrackNumber:  1,
-			VolumeNumber: 1,
-			Version:      nil,
-			CoverID:      "cover-id",
-			Ext:          "flac",
-			Quality:      "FLAC",
-		},
-		AlbumTitle:  "Album",
-		ReleaseDate: time.Date(2020, 1, 2, 0, 0, 0, 0, time.UTC),
+		Artists: []types.TrackArtist{{
+			Name: "Artist",
+			Type: types.ArtistTypeMain,
+		}},
+		Title:        title,
+		Duration:     12,
+		TrackNumber:  1,
+		VolumeNumber: 1,
+		Version:      nil,
+		CoverID:      "cover-id",
+		Ext:          "flac",
+		Quality:      "FLAC",
+		AlbumTitle:   "Album",
+		ReleaseDate:  time.Date(2020, 1, 2, 0, 0, 0, 0, time.UTC),
 	}
 }
 

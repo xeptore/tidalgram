@@ -109,8 +109,7 @@ func main() {
 			os.Exit(1)
 		}
 
-		var exitCode exitCodeError
-		if errors.As(err, &exitCode) {
+		if exitCode, ok := errors.AsType[exitCodeError](err); ok {
 			os.Exit(int(exitCode))
 		}
 
