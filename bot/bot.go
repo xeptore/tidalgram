@@ -79,7 +79,7 @@ func New(ctx context.Context, logger zerolog.Logger, conf config.Bot) (*Bot, err
 
 	dispatcher := ext.NewDispatcher(&ext.DispatcherOpts{ //nolint:exhaustruct_v5
 		Error: func(_ *gotgbot.Bot, _ *ext.Context, err error) ext.DispatcherAction {
-			if ctxErr := ctx.Err(); nil != ctxErr && errors.Is(ctxErr, context.Canceled) && errors.Is(err, context.Canceled) {
+			if errors.Is(ctx.Err(), context.Canceled) && errors.Is(err, context.Canceled) {
 				logger.Warn().Msg("Context cancelled while handling update")
 				return ext.DispatcherActionEndGroups
 			}
@@ -164,36 +164,30 @@ func (b *Bot) Start(ctx context.Context) error {
 		ParseMode: gotgbot.ParseModeMarkdownV2,
 	}
 	compiledAt, _ := time.Parse(time.RFC3339, constant.CompileTime)
-	versionInfo := []string{
-		"> 🏷️ Version: `" + constant.Version + "`",
-		"> 🕒 Compiled At: `" + compiledAt.Format("2006/01/02 15:04:05") + " UTC`",
-	}
-	msg := strings.Join(
-		append(
-			[]string{
-				"I'm online, papa 🙂",
-				"",
-			},
-			versionInfo...,
-		),
+	versionInfo := strings.Join(
+		[]string{
+			"> 🏷️ Version: `" + constant.Version + "`",
+			"> 🕒 Compiled At: `" + compiledAt.Format("2006/01/02 15:04:05") + " UTC`",
+		},
 		"\n",
 	)
-	if _, err := b.bot.SendMessageWithContext(ctx, b.papaChatID, msg, sendOpts); nil != err {
+	if _, err := b.bot.SendMessageWithContext(
+		ctx,
+		b.papaChatID,
+		"I'm online, papa 🙂\n\n"+versionInfo,
+		sendOpts,
+	); err != nil {
 		return fmt.Errorf("send message: %w", err)
 	}
 
 	if b.mamaChatID != 0 {
-		msg = strings.Join(
-			append(
-				[]string{
-					"I'm online, mama 🙂",
-					"",
-				},
-				versionInfo...,
-			),
-			"\n",
-		)
-		if _, err := b.bot.SendMessageWithContext(ctx, b.mamaChatID, msg, sendOpts); nil != err {
+		msg := "I'm online, mama 🙂\n\n" + versionInfo
+		if _, err := b.bot.SendMessageWithContext(
+			ctx,
+			b.mamaChatID,
+			msg,
+			sendOpts,
+		); err != nil {
 			return fmt.Errorf("send message: %w", err)
 		}
 	}
@@ -320,7 +314,14 @@ func (b *Bot) RegisterHandlers(
 				tidalURLFilter,
 				NewChainHandler(
 					NewPapaOrMamaOnlyGuard(conf.PapaID, conf.MamaID),
-					NewTidalURLHandler(ctx, logger, td, conf, up, worker),
+					NewTidalURLHandler(
+						ctx,
+						logger,
+						td,
+						conf,
+						up,
+						worker,
+					),
 				),
 			).
 			SetAllowChannel(false).
@@ -403,9 +404,7 @@ func IsTidalURL(msg string) bool {
 		return false
 	}
 
-	switch u.Scheme {
-	case "https":
-	default:
+	if u.Scheme != "https" {
 		return false
 	}
 
@@ -419,7 +418,7 @@ func IsTidalURL(msg string) bool {
 	if len(pathParts) < 2 {
 		return false
 	}
-	// Reject URLs where "u" is the ID (e.g., /track/u) - missing actual ID
+	// A trailing "u" marks a shared link and requires an ID before it.
 	if len(pathParts) == 2 && pathParts[1] == "u" {
 		return false
 	}

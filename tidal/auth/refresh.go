@@ -53,7 +53,12 @@ func (a *Auth) refreshToken(ctx context.Context, logger zerolog.Logger) (creds *
 	reqParams.Add("scope", "r_usr+w_usr+w_sub")
 	reqParamsStr := reqParams.Encode()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, bytes.NewBufferString(reqParamsStr))
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		reqURL,
+		bytes.NewBufferString(reqParamsStr),
+	)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to create refresh token request")
 		return nil, fmt.Errorf("create refresh token request: %w", err)
@@ -88,17 +93,31 @@ func (a *Auth) refreshToken(ctx context.Context, logger zerolog.Logger) (creds *
 			return nil, fmt.Errorf("read 401 response body: %w", err)
 		}
 
-		if ok, err := httputil.IsTokenExpiredResponse(respBytes); nil != err {
-			logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to check if 401 response is token expired")
-			return nil, fmt.Errorf("check if 401 response is token expired: %v", err)
-		} else if ok {
+		expired, expiredErr := httputil.IsTokenExpiredResponse(respBytes)
+		if nil != expiredErr {
+			logger.Error().
+				Err(expiredErr).
+				Bytes("response_body", respBytes).
+				Msg("Failed to check if 401 response is token expired")
+
+			return nil, fmt.Errorf("check if 401 response is token expired: %v", expiredErr)
+		}
+
+		if expired {
 			return nil, ErrUnauthorized
 		}
 
-		if ok, err := httputil.IsTokenInvalidResponse(respBytes); nil != err {
-			logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to check if 401 response is token invalid")
-			return nil, fmt.Errorf("check if 401 response is token invalid: %w", err)
-		} else if ok {
+		invalid, invalidErr := httputil.IsTokenInvalidResponse(respBytes)
+		if nil != invalidErr {
+			logger.Error().
+				Err(invalidErr).
+				Bytes("response_body", respBytes).
+				Msg("Failed to check if 401 response is token invalid")
+
+			return nil, fmt.Errorf("check if 401 response is token invalid: %w", invalidErr)
+		}
+
+		if invalid {
 			return nil, ErrUnauthorized
 		}
 
@@ -123,9 +142,9 @@ func (a *Auth) refreshToken(ctx context.Context, logger zerolog.Logger) (creds *
 			return nil, fmt.Errorf("decode 400 response body: %v", err)
 		}
 
-		if respBody.Status == 400 && respBody.SubStatus == 11101 &&
-			respBody.Error == "invalid_grant" &&
-			respBody.ErrorDescription == "Token could not be verified" {
+		isInvalidGrant := respBody.Status == http.StatusBadRequest &&
+			respBody.SubStatus == 11101 && respBody.Error == "invalid_grant"
+		if isInvalidGrant && respBody.ErrorDescription == "Token could not be verified" {
 			return nil, ErrUnauthorized
 		}
 

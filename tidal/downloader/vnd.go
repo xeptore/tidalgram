@@ -33,7 +33,12 @@ func (v *VndTrackStream) saveTo(
 	accessToken string,
 	fileName string,
 ) (err error) {
-	fileSize, err := v.fileSize(ctx, logger, transport, accessToken)
+	fileSize, err := v.fileSize(
+		ctx,
+		logger,
+		transport,
+		accessToken,
+	)
 	if nil != err {
 		return fmt.Errorf("unexpected error while getting track file size: %w", err)
 	}
@@ -81,7 +86,15 @@ func (v *VndTrackStream) saveTo(
 				}
 			}()
 
-			if err := v.downloadChunkRange(wgctx, logger, transport, accessToken, start, end, f); nil != err {
+			if err := v.downloadChunkRange(
+				wgctx,
+				logger,
+				transport,
+				accessToken,
+				start,
+				end,
+				f,
+			); nil != err {
 				return fmt.Errorf("download track chunk %d: %w", i, err)
 			}
 
@@ -140,7 +153,12 @@ func (v *VndTrackStream) fileSize(
 	transport http.RoundTripper,
 	accessToken string,
 ) (size int, err error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, v.URL, nil)
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodHead,
+		v.URL,
+		nil,
+	)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to create get track metadata request")
 		return 0, fmt.Errorf("create get track metada request: %w", err)
@@ -195,17 +213,31 @@ func (v *VndTrackStream) fileSize(
 			return 0, fmt.Errorf("read 401 response body: %w", err)
 		}
 
-		if ok, err := httputil.IsTokenExpiredResponse(respBytes); nil != err {
-			logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to check if 401 response is token expired")
-			return 0, fmt.Errorf("check if 401 response is token expired: %v", err)
-		} else if ok {
+		expired, expiredErr := httputil.IsTokenExpiredResponse(respBytes)
+		if nil != expiredErr {
+			logger.Error().
+				Err(expiredErr).
+				Bytes("response_body", respBytes).
+				Msg("Failed to check if 401 response is token expired")
+
+			return 0, fmt.Errorf("check if 401 response is token expired: %v", expiredErr)
+		}
+
+		if expired {
 			return 0, auth.ErrUnauthorized
 		}
 
-		if ok, err := httputil.IsTokenInvalidResponse(respBytes); nil != err {
-			logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to check if 401 response is token invalid")
-			return 0, fmt.Errorf("check if 401 response is token invalid: %v", err)
-		} else if ok {
+		invalid, invalidErr := httputil.IsTokenInvalidResponse(respBytes)
+		if nil != invalidErr {
+			logger.Error().
+				Err(invalidErr).
+				Bytes("response_body", respBytes).
+				Msg("Failed to check if 401 response is token invalid")
+
+			return 0, fmt.Errorf("check if 401 response is token invalid: %v", invalidErr)
+		}
+
+		if invalid {
 			return 0, auth.ErrUnauthorized
 		}
 
@@ -221,10 +253,17 @@ func (v *VndTrackStream) fileSize(
 			return 0, fmt.Errorf("read 403 response body: %w", err)
 		}
 
-		if ok, err := httputil.IsTooManyErrorResponse(resp, respBody); nil != err {
-			logger.Error().Err(err).Bytes("response_body", respBody).Msg("Failed to check if 403 response is too many requests")
-			return 0, fmt.Errorf("check if 403 response is too many requests: %v", err)
-		} else if ok {
+		rateLimited, rateLimitedErr := httputil.IsTooManyErrorResponse(resp, respBody)
+		if nil != rateLimitedErr {
+			logger.Error().
+				Err(rateLimitedErr).
+				Bytes("response_body", respBody).
+				Msg("Failed to check if 403 response is too many requests")
+
+			return 0, fmt.Errorf("check if 403 response is too many requests: %v", rateLimitedErr)
+		}
+
+		if rateLimited {
 			return 0, ErrTooManyRequests
 		}
 
@@ -260,7 +299,12 @@ func (v *VndTrackStream) downloadChunkRange(
 	start, end int,
 	f *os.File,
 ) (err error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, v.URL, nil)
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodGet,
+		v.URL,
+		nil,
+	)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to create get track chunk request")
 		return fmt.Errorf("create get track chunk request: %w", err)
@@ -291,17 +335,31 @@ func (v *VndTrackStream) downloadChunkRange(
 			return fmt.Errorf("read 401 response body: %w", err)
 		}
 
-		if ok, err := httputil.IsTokenExpiredResponse(respBytes); nil != err {
-			logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to check if 401 response is token expired")
-			return fmt.Errorf("check if 401 response is token expired: %v", err)
-		} else if ok {
+		expired, expiredErr := httputil.IsTokenExpiredResponse(respBytes)
+		if nil != expiredErr {
+			logger.Error().
+				Err(expiredErr).
+				Bytes("response_body", respBytes).
+				Msg("Failed to check if 401 response is token expired")
+
+			return fmt.Errorf("check if 401 response is token expired: %v", expiredErr)
+		}
+
+		if expired {
 			return auth.ErrUnauthorized
 		}
 
-		if ok, err := httputil.IsTokenInvalidResponse(respBytes); nil != err {
-			logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to check if 401 response is token invalid")
-			return fmt.Errorf("check if 401 response is token invalid: %v", err)
-		} else if ok {
+		invalid, invalidErr := httputil.IsTokenInvalidResponse(respBytes)
+		if nil != invalidErr {
+			logger.Error().
+				Err(invalidErr).
+				Bytes("response_body", respBytes).
+				Msg("Failed to check if 401 response is token invalid")
+
+			return fmt.Errorf("check if 401 response is token invalid: %v", invalidErr)
+		}
+
+		if invalid {
 			return auth.ErrUnauthorized
 		}
 
@@ -317,10 +375,17 @@ func (v *VndTrackStream) downloadChunkRange(
 			return fmt.Errorf("read 403 response body: %w", err)
 		}
 
-		if ok, err := httputil.IsTooManyErrorResponse(resp, respBody); nil != err {
-			logger.Error().Err(err).Bytes("response_body", respBody).Msg("Failed to check if 403 response is too many requests")
-			return fmt.Errorf("check if 403 response is too many requests: %v", err)
-		} else if ok {
+		rateLimited, rateLimitedErr := httputil.IsTooManyErrorResponse(resp, respBody)
+		if nil != rateLimitedErr {
+			logger.Error().
+				Err(rateLimitedErr).
+				Bytes("response_body", respBody).
+				Msg("Failed to check if 403 response is too many requests")
+
+			return fmt.Errorf("check if 403 response is too many requests: %v", rateLimitedErr)
+		}
+
+		if rateLimited {
 			return ErrTooManyRequests
 		}
 
@@ -339,10 +404,13 @@ func (v *VndTrackStream) downloadChunkRange(
 		return fmt.Errorf("unexpected response code %d with body: %s", code, string(respBytes))
 	}
 
-	if n, err := io.Copy(f, resp.Body); nil != err {
-		logger.Error().Err(err).Msg("Failed to write track chunk response body to file")
-		return fmt.Errorf("write track chunk response body to file: %w", err)
-	} else if n == 0 {
+	n, copyErr := io.Copy(f, resp.Body)
+	if nil != copyErr {
+		logger.Error().Err(copyErr).Msg("Failed to write track chunk response body to file")
+		return fmt.Errorf("write track chunk response body to file: %w", copyErr)
+	}
+
+	if n == 0 {
 		return errors.New("empty track chunk")
 	}
 

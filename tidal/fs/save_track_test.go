@@ -1,16 +1,20 @@
-package fs
+package fs_test
 
 import (
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/xeptore/tidalgram/tidal/fs"
 )
 
 func TestSaveTrackRecoversIncompleteDownload(t *testing.T) {
+	t.Parallel()
+
 	dir := t.TempDir()
 	audio := filepath.Join(dir, "audio")
-	info := InfoFile[string]{Path: filepath.Join(dir, "audio.json")}
+	info := fs.InfoFile[string]{Path: filepath.Join(dir, "audio.json")}
 	if err := os.WriteFile(audio, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -19,13 +23,14 @@ func TestSaveTrackRecoversIncompleteDownload(t *testing.T) {
 	}
 
 	interrupted := errors.New("interrupted")
-	err := SaveTrack(audio, info, func() (string, error) {
+	err := fs.SaveTrack(audio, info, func() (string, error) {
 		if _, err := os.Stat(info.Path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("stale metadata is still present: %v", err)
 		}
 		if err := os.WriteFile(audio, []byte("partial"), 0o600); err != nil {
 			t.Fatal(err)
 		}
+
 		return "", interrupted
 	})
 	if !errors.Is(err, interrupted) {
@@ -42,7 +47,7 @@ func TestSaveTrackRecoversIncompleteDownload(t *testing.T) {
 	if err := os.WriteFile(info.Path, []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	err = SaveTrack(audio, info, func() (string, error) {
+	err = fs.SaveTrack(audio, info, func() (string, error) {
 		return "fresh", os.WriteFile(audio, []byte("complete"), 0o600)
 	})
 	if err != nil {
@@ -52,7 +57,7 @@ func TestSaveTrackRecoversIncompleteDownload(t *testing.T) {
 	if err != nil || *got != "fresh" {
 		t.Fatalf("got %v, %v", got, err)
 	}
-	if err := SaveTrack(audio, info, func() (string, error) {
+	if err := fs.SaveTrack(audio, info, func() (string, error) {
 		t.Fatal("complete download should be reused")
 		return "", nil
 	}); err != nil {

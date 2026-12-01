@@ -47,15 +47,29 @@ type trackPage struct {
 	} `json:"items"`
 }
 
+type trackPageQuery struct {
+	token       string
+	country     string
+	itemsURL    string
+	rejectCuts  bool
+	readCredits bool
+}
+
 func (d *Downloader) walkTrackPages(
 	ctx context.Context,
 	logger zerolog.Logger,
-	token, country, itemsURL string,
-	rejectCuts, readCredits bool,
+	query trackPageQuery,
 	visit func(ListTrackMeta, TrackCreditsResponse) error,
 ) error {
 	for offset := 0; ; {
-		body, err := d.getListPagedItems(ctx, logger, token, country, itemsURL, offset)
+		body, err := d.getListPagedItems(
+			ctx,
+			logger,
+			query.token,
+			query.country,
+			query.itemsURL,
+			offset,
+		)
 		if err != nil {
 			return fmt.Errorf("fetch tracks at offset %d: %w", offset, err)
 		}
@@ -69,7 +83,7 @@ func (d *Downloader) walkTrackPages(
 			if entry.Type != pageItemTypeTrack || !item.StreamReady {
 				continue
 			}
-			if rejectCuts && entry.Cut != nil {
+			if query.rejectCuts && entry.Cut != nil {
 				return errors.New("cut items are not supported")
 			}
 			artists := make([]types.TrackArtist, len(item.Artists))
@@ -97,7 +111,7 @@ func (d *Downloader) walkTrackPages(
 				VolumeNumber: item.VolumeNumber,
 			}
 			var credits TrackCreditsResponse
-			if len(entry.Credits) != 0 && readCredits {
+			if len(entry.Credits) != 0 && query.readCredits {
 				if err := json.Unmarshal(entry.Credits, &credits); err != nil {
 					return fmt.Errorf("decode track credits: %w", err)
 				}

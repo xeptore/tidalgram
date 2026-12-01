@@ -1,14 +1,18 @@
-package bot
+package bot_test
 
 import (
 	"context"
 	"errors"
 	"sync"
 	"testing"
+
+	"github.com/xeptore/tidalgram/bot"
 )
 
 func TestWorkerOwnsOneJobThroughCancellationAndRelease(t *testing.T) {
-	var worker Worker
+	t.Parallel()
+
+	var worker bot.Worker
 	if worker.CancelJob() {
 		t.Fatal("idle worker reported an active job")
 	}
@@ -21,7 +25,7 @@ func TestWorkerOwnsOneJobThroughCancellationAndRelease(t *testing.T) {
 		calls.Go(func() { worker.CancelJob() })
 	}
 	calls.Wait()
-	if !errors.Is(context.Cause(ctx), ErrJobCanceled) {
+	if !errors.Is(context.Cause(ctx), bot.ErrJobCanceled) {
 		t.Fatalf("unexpected cause: %v", context.Cause(ctx))
 	}
 	if _, _, ok := worker.TryAcquireJob(t.Context()); ok {

@@ -29,8 +29,7 @@ func firstPtr[T any](s []T) uintptr {
 func TestMakeAlbumShape_NilInput(t *testing.T) {
 	t.Parallel()
 
-	var src [][]int
-	dst := mathutil.MakeAlbumShape[int, int](src)
+	dst := mathutil.MakeAlbumShape[int, int](nil)
 	assert.Nil(t, dst)
 }
 
@@ -58,7 +57,13 @@ func TestMakeAlbumShape_PreservesShape(t *testing.T) {
 
 	wantLens := []int{3, 1, 0, 2}
 	for i := range src {
-		assert.Len(t, dst[i], wantLens[i], "row %d length", i)
+		assert.Len(
+			t,
+			dst[i],
+			wantLens[i],
+			"row %d length",
+			i,
+		)
 	}
 }
 
@@ -70,7 +75,14 @@ func TestMakeAlbumShape_ZeroValues_Int(t *testing.T) {
 
 	for i := range dst {
 		for j := range dst[i] {
-			assert.Equal(t, 0, dst[i][j], "dst[%d][%d]", i, j)
+			assert.Equal(
+				t,
+				0,
+				dst[i][j],
+				"dst[%d][%d]",
+				i,
+				j,
+			)
 		}
 	}
 }
@@ -83,7 +95,13 @@ func TestMakeAlbumShape_ZeroValues_String(t *testing.T) {
 
 	for i := range dst {
 		for j := range dst[i] {
-			assert.Empty(t, dst[i][j], "dst[%d][%d]", i, j)
+			assert.Empty(
+				t,
+				dst[i][j],
+				"dst[%d][%d]",
+				i,
+				j,
+			)
 		}
 	}
 }
@@ -95,7 +113,13 @@ func TestMakeAlbumShape_CapEqualsLen(t *testing.T) {
 	dst := mathutil.MakeAlbumShape[byte, byte](src)
 
 	for i := range dst {
-		assert.Len(t, dst[i], cap(dst[i]), "row %d", i)
+		assert.Len(
+			t,
+			dst[i],
+			cap(dst[i]),
+			"row %d",
+			i,
+		)
 	}
 }
 
@@ -125,9 +149,11 @@ func TestMakeAlbumShape_ContiguousUnsafeCheck(t *testing.T) {
 	dst := mathutil.MakeAlbumShape[byte, T](src) // shape [3,1,0,2] of T
 
 	sz := sizeOf[T]()
-	var prevAddr uintptr
-	var prevLen int
-	hadPrev := false
+	var (
+		prevAddr uintptr
+		prevLen  int
+		hadPrev  bool
+	)
 
 	for i := range dst {
 		if len(dst[i]) == 0 {
@@ -136,7 +162,13 @@ func TestMakeAlbumShape_ContiguousUnsafeCheck(t *testing.T) {
 		addr := firstPtr(dst[i])
 		if hadPrev {
 			want := prevAddr + uintptr(prevLen)*sz
-			assert.Equal(t, want, addr, "row %d not contiguous with previous", i)
+			assert.Equal(
+				t,
+				want,
+				addr,
+				"row %d not contiguous with previous",
+				i,
+			)
 		}
 		prevAddr = addr
 		prevLen = len(dst[i])
@@ -154,7 +186,12 @@ func TestMakeAlbumShape_AppendReallocatesPerRow(t *testing.T) {
 	dst[0] = append(dst[0], 99) // cap==len; should realloc
 	after := firstPtr(dst[0])
 
-	assert.NotEqual(t, before, after, "row 0 should reallocate on append")
+	assert.NotEqual(
+		t,
+		before,
+		after,
+		"row 0 should reallocate on append",
+	)
 
 	// Row 1 should be unaffected
 	row1ptr := firstPtr(dst[1])

@@ -22,12 +22,24 @@ import (
 
 func (d *Downloader) mix(ctx context.Context, logger zerolog.Logger, id string) error {
 	creds := d.auth.Credentials()
-	mix, err := d.getMixMeta(ctx, logger, creds.Token, creds.CountryCode, id)
+	mix, err := d.getMixMeta(
+		ctx,
+		logger,
+		creds.Token,
+		creds.CountryCode,
+		id,
+	)
 	if nil != err {
 		return fmt.Errorf("get mix meta: %w", err)
 	}
 
-	tracks, err := d.getMixTracks(ctx, logger, creds.Token, creds.CountryCode, id)
+	tracks, err := d.getMixTracks(
+		ctx,
+		logger,
+		creds.Token,
+		creds.CountryCode,
+		id,
+	)
 	if nil != err {
 		return fmt.Errorf("get mix tracks: %w", err)
 	}
@@ -59,11 +71,19 @@ func (d *Downloader) mix(ctx context.Context, logger zerolog.Logger, id string) 
 
 			trackFs := mixFs.Track(track.ID)
 
-			if exists, err := trackFs.Cover.AlreadyDownloaded(); nil != err {
-				logger.Error().Err(err).Msg("Failed to check if track cover exists")
-				return fmt.Errorf("check if track cover exists: %v", err)
-			} else if !exists {
-				coverBytes, err := d.getCover(wgctx, logger, creds.Token, track.CoverID)
+			exists, statErr := trackFs.Cover.AlreadyDownloaded()
+			if nil != statErr {
+				logger.Error().Err(statErr).Msg("Failed to check if track cover exists")
+				return fmt.Errorf("check if track cover exists: %v", statErr)
+			}
+
+			if !exists {
+				coverBytes, err := d.getCover(
+					wgctx,
+					logger,
+					creds.Token,
+					track.CoverID,
+				)
 				if nil != err {
 					return fmt.Errorf("get track cover: %w", err)
 				}
@@ -75,22 +95,45 @@ func (d *Downloader) mix(ctx context.Context, logger zerolog.Logger, id string) 
 			}
 
 			return fs.SaveTrack(trackFs.Path, trackFs.InfoFile, func() (types.StoredTrack, error) {
-				ext, quality, err := d.downloadTrack(wgctx, logger, creds.Token, track.ID, trackFs.Path)
+				ext, quality, err := d.downloadTrack(
+					wgctx,
+					logger,
+					creds.Token,
+					track.ID,
+					trackFs.Path,
+				)
 				if nil != err {
 					return types.StoredTrack{}, fmt.Errorf("download track: %w", err)
 				}
 
-				trackCredits, err := d.getTrackCredits(wgctx, logger, creds.Token, track.ID)
+				trackCredits, err := d.getTrackCredits(
+					wgctx,
+					logger,
+					creds.Token,
+					track.ID,
+				)
 				if nil != err {
 					return types.StoredTrack{}, fmt.Errorf("get track credits: %w", err)
 				}
 
-				trackLyrics, err := d.downloadTrackLyrics(wgctx, logger, creds.Token, creds.CountryCode, track.ID)
+				trackLyrics, err := d.downloadTrackLyrics(
+					wgctx,
+					logger,
+					creds.Token,
+					creds.CountryCode,
+					track.ID,
+				)
 				if nil != err {
 					return types.StoredTrack{}, fmt.Errorf("download track lyrics: %w", err)
 				}
 
-				album, err := d.getAlbumMeta(wgctx, logger, creds.Token, creds.CountryCode, track.AlbumID)
+				album, err := d.getAlbumMeta(
+					wgctx,
+					logger,
+					creds.Token,
+					creds.CountryCode,
+					track.AlbumID,
+				)
 				if nil != err {
 					return types.StoredTrack{}, fmt.Errorf("get album meta: %w", err)
 				}
@@ -114,7 +157,12 @@ func (d *Downloader) mix(ctx context.Context, logger zerolog.Logger, id string) 
 					Lyrics:       trackLyrics,
 					Ext:          ext,
 				}
-				if err := embedTrackAttributes(wgctx, logger, trackFs.Path, attrs); nil != err {
+				if err := embedTrackAttributes(
+					wgctx,
+					logger,
+					trackFs.Path,
+					attrs,
+				); nil != err {
 					return types.StoredTrack{}, fmt.Errorf("embed track attributes: %w", err)
 				}
 
@@ -175,7 +223,12 @@ func (d *Downloader) getMixMeta(
 	reqParams.Add("deviceType", "BROWSER")
 	reqURL.RawQuery = reqParams.Encode()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL.String(), nil)
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodGet,
+		reqURL.String(),
+		nil,
+	)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to create get mix info request")
 		return nil, fmt.Errorf("create get mix info request: %w", err)
@@ -213,17 +266,31 @@ func (d *Downloader) getMixMeta(
 			return nil, fmt.Errorf("read 401 response body: %w", err)
 		}
 
-		if ok, err := httputil.IsTokenExpiredResponse(respBytes); nil != err {
-			logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to check if 401 response is token expired")
-			return nil, fmt.Errorf("check if 401 response is token expired: %v", err)
-		} else if ok {
+		expired, expiredErr := httputil.IsTokenExpiredResponse(respBytes)
+		if nil != expiredErr {
+			logger.Error().
+				Err(expiredErr).
+				Bytes("response_body", respBytes).
+				Msg("Failed to check if 401 response is token expired")
+
+			return nil, fmt.Errorf("check if 401 response is token expired: %v", expiredErr)
+		}
+
+		if expired {
 			return nil, auth.ErrUnauthorized
 		}
 
-		if ok, err := httputil.IsTokenInvalidResponse(respBytes); nil != err {
-			logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to check if 401 response is token invalid")
-			return nil, fmt.Errorf("check if 401 response is token invalid: %v", err)
-		} else if ok {
+		invalid, invalidErr := httputil.IsTokenInvalidResponse(respBytes)
+		if nil != invalidErr {
+			logger.Error().
+				Err(invalidErr).
+				Bytes("response_body", respBytes).
+				Msg("Failed to check if 401 response is token invalid")
+
+			return nil, fmt.Errorf("check if 401 response is token invalid: %v", invalidErr)
+		}
+
+		if invalid {
 			return nil, auth.ErrUnauthorized
 		}
 
@@ -238,10 +305,17 @@ func (d *Downloader) getMixMeta(
 			logger.Error().Err(err).Msg("Failed to read 403 response body")
 			return nil, fmt.Errorf("read 403 response body: %w", err)
 		}
-		if ok, err := httputil.IsTooManyErrorResponse(resp, respBytes); nil != err {
-			logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to check if 403 response is too many requests")
-			return nil, fmt.Errorf("check if 403 response is too many requests: %v", err)
-		} else if ok {
+		rateLimited, rateLimitedErr := httputil.IsTooManyErrorResponse(resp, respBytes)
+		if nil != rateLimitedErr {
+			logger.Error().
+				Err(rateLimitedErr).
+				Bytes("response_body", respBytes).
+				Msg("Failed to check if 403 response is too many requests")
+
+			return nil, fmt.Errorf("check if 403 response is too many requests: %v", rateLimitedErr)
+		}
+
+		if rateLimited {
 			return nil, ErrTooManyRequests
 		}
 
@@ -293,12 +367,25 @@ func (d *Downloader) getMixTracks(
 	id string,
 ) ([]ListTrackMeta, error) {
 	var tracks []ListTrackMeta
-	err := d.walkTrackPages(ctx, logger, accessToken, countryCode, fmt.Sprintf(mixItemsAPIFormat, id), false, false, func(track ListTrackMeta, _ TrackCreditsResponse) error {
+	query := trackPageQuery{
+		token:       accessToken,
+		country:     countryCode,
+		itemsURL:    fmt.Sprintf(mixItemsAPIFormat, id),
+		rejectCuts:  false,
+		readCredits: false,
+	}
+	visit := func(track ListTrackMeta, _ TrackCreditsResponse) error {
 		tracks = append(tracks, track)
 		return nil
-	})
-	if err != nil {
+	}
+	if err := d.walkTrackPages(
+		ctx,
+		logger,
+		query,
+		visit,
+	); err != nil {
 		return nil, err
 	}
+
 	return tracks, nil
 }

@@ -133,7 +133,7 @@ func RefreshedUploadedDocument(
 		return UploadedDocument{}, err
 	}
 
-	sawEmpty := false
+	var sawEmpty bool
 	for _, item := range messages {
 		switch message := item.(type) {
 		case *tg.MessageEmpty:

@@ -31,8 +31,10 @@ func run() int {
 			if status.ExitCode() == 3 {
 				return exitUsage
 			}
+
 			return status.ExitCode()
 		}
+
 		return 1
 	}
 
@@ -46,5 +48,6 @@ func run() int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
+
 	return 0
 }

@@ -67,7 +67,7 @@ func (s *Storage) Close() error {
 }
 
 func (s *Storage) LoadSession(_ context.Context) ([]byte, error) {
-	var session []byte
+	var session []byte // A missing session is returned as nil.
 	err := s.db.View(func(tx *bbolt.Tx) error {
 		session = bytes.Clone(tx.Bucket(sessionBucketName).Get(sessionKeyName))
 		return nil

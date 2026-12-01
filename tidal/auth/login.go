@@ -96,7 +96,10 @@ type authorizationResponse struct {
 	Interval   int
 }
 
-func (a *Auth) issueAuthorizationRequest(ctx context.Context, logger zerolog.Logger) (out *authorizationResponse, err error) {
+func (a *Auth) issueAuthorizationRequest(
+	ctx context.Context,
+	logger zerolog.Logger,
+) (out *authorizationResponse, err error) {
 	reqURL, err := url.JoinPath(baseURL, "/device_authorization")
 	must.Be(nil == err, "device authorization URL must be a valid URL")
 
@@ -105,7 +108,12 @@ func (a *Auth) issueAuthorizationRequest(ctx context.Context, logger zerolog.Log
 	reqParams.Add("scope", "r_usr+w_usr+w_sub")
 	reqParamsStr := reqParams.Encode()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, bytes.NewBufferString(reqParamsStr))
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		reqURL,
+		bytes.NewBufferString(reqParamsStr),
+	)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to create device authorization request")
 		return nil, fmt.Errorf("create device authorization request %s: %w", reqURL, err)
@@ -190,7 +198,12 @@ func (a *Auth) poll(ctx context.Context, logger zerolog.Logger, r *authorization
 	reqParams.Add("device_code", r.DeviceCode)
 	reqParamsStr := reqParams.Encode()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, bytes.NewBufferString(reqParamsStr))
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		reqURL,
+		bytes.NewBufferString(reqParamsStr),
+	)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to create token request")
 		return nil, fmt.Errorf("create token request %s: %w", reqURL, err)
@@ -303,7 +316,12 @@ type Me struct {
 }
 
 func (a *Auth) getMe(ctx context.Context, logger zerolog.Logger, token string) (*Me, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, meURL, nil)
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodGet,
+		meURL,
+		nil,
+	)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to create me request")
 		return nil, fmt.Errorf("create me request %s: %w", meURL, err)

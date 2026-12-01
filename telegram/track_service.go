@@ -149,10 +149,22 @@ func (s *TrackService) SendTrack(ctx context.Context, peer InputPeer, trackID st
 	}
 	if !ok {
 		// The bot runs one download job at a time, so a miss here is not single-flighted.
-		return s.uploadAndRemember(ctx, logger, peer, track, digest)
+		return s.uploadAndRemember(
+			ctx,
+			logger,
+			peer,
+			track,
+			digest,
+		)
 	}
 
-	err = s.sender.SendUploadedDocument(ctx, logger, peer, uploaded, track)
+	err = s.sender.SendUploadedDocument(
+		ctx,
+		logger,
+		peer,
+		uploaded,
+		track,
+	)
 	if nil == err {
 		return nil
 	}
@@ -160,14 +172,34 @@ func (s *TrackService) SendTrack(ctx context.Context, peer InputPeer, trackID st
 		return fmt.Errorf("send cached Telegram document: %w", err)
 	}
 
-	refreshed, err := recoverUploadedDocument(ctx, logger, s.sender, s.docs, trackID, digest, uploaded)
+	refreshed, err := recoverUploadedDocument(
+		ctx,
+		logger,
+		s.sender,
+		s.docs,
+		trackID,
+		digest,
+		uploaded,
+	)
 	if err != nil {
 		return err
 	}
 	if refreshed == nil {
-		return s.uploadAndRemember(ctx, logger, peer, track, digest)
+		return s.uploadAndRemember(
+			ctx,
+			logger,
+			peer,
+			track,
+			digest,
+		)
 	}
-	if err := s.sender.SendUploadedDocument(ctx, logger, peer, *refreshed, track); err != nil {
+	if err := s.sender.SendUploadedDocument(
+		ctx,
+		logger,
+		peer,
+		*refreshed,
+		track,
+	); err != nil {
 		return fmt.Errorf("send refreshed Telegram document: %w", err)
 	}
 
@@ -181,18 +213,34 @@ func (s *TrackService) uploadAndRemember(
 	track TrackUpload,
 	digest string,
 ) error {
-	uploaded, err := s.sender.UploadAndSend(ctx, logger, peer, track)
+	uploaded, err := s.sender.UploadAndSend(
+		ctx,
+		logger,
+		peer,
+		track,
+	)
 	if nil != err {
 		return fmt.Errorf("upload track to Telegram: %w", err)
 	}
 
-	rememberUploadedDocument(logger, s.docs, track.ID, digest, uploaded)
+	rememberUploadedDocument(
+		logger,
+		s.docs,
+		track.ID,
+		digest,
+		uploaded,
+	)
+
 	return nil
 }
 
 type documentRefresher interface {
-	RefreshUploadedDocument(context.Context, zerolog.Logger, UploadedDocument) (UploadedDocument, error)
-	IsMessageNotAccessible(error) bool
+	RefreshUploadedDocument(
+		ctx context.Context,
+		logger zerolog.Logger,
+		document UploadedDocument,
+	) (UploadedDocument, error)
+	IsMessageNotAccessible(err error) bool
 }
 
 func recoverUploadedDocument(
@@ -208,14 +256,28 @@ func recoverUploadedDocument(
 		if sender.IsMessageNotAccessible(err) {
 			return nil, nil
 		}
+
 		return nil, fmt.Errorf("refresh Telegram document reference: %w", err)
 	}
 
-	rememberUploadedDocument(logger, docs, trackID, digest, refreshed)
+	rememberUploadedDocument(
+		logger,
+		docs,
+		trackID,
+		digest,
+		refreshed,
+	)
+
 	return &refreshed, nil
 }
 
-func rememberUploadedDocument(logger zerolog.Logger, docs UploadedDocumentCache, trackID, digest string, doc UploadedDocument) {
+func rememberUploadedDocument(
+	logger zerolog.Logger,
+	docs UploadedDocumentCache,
+	trackID string,
+	digest string,
+	doc UploadedDocument,
+) {
 	if err := docs.PutUploadedDocument(trackID, digest, doc); err != nil {
 		logger.Warn().
 			Str("content_sha256", digest).

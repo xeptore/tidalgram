@@ -15,7 +15,7 @@ func TestUploadedDocumentStoreReplacesPreviousTrackDigests(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "telegram.db")
 	storage, err := telegram.NewStorage(path)
 	require.NoError(t, err)
-	closed := false
+	var closed bool
 	t.Cleanup(func() {
 		if closed {
 			return

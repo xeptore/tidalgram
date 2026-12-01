@@ -110,7 +110,13 @@ func TestSendTrackMetadataCacheHitSkipsProvider(t *testing.T) {
 	tracks.meta["123"] = meta
 	sender := newMemSender()
 	docs := newMemDocCache()
-	svc := telegram.NewTrackService(zerolog.Nop(), metaCache, docs, tracks, sender)
+	svc := telegram.NewTrackService(
+		zerolog.Nop(),
+		metaCache,
+		docs,
+		tracks,
+		sender,
+	)
 
 	err := svc.SendTrack(t.Context(), testPeer(), "123")
 	require.NoError(t, err)
@@ -128,7 +134,13 @@ func TestSendTrackMetadataCacheMissStoresMetadata(t *testing.T) {
 	tracks := newMemTracks(t, map[string][]byte{"123": []byte("audio")})
 	tracks.meta["123"] = meta
 	sender := newMemSender()
-	svc := telegram.NewTrackService(zerolog.Nop(), metaCache, newMemDocCache(), tracks, sender)
+	svc := telegram.NewTrackService(
+		zerolog.Nop(),
+		metaCache,
+		newMemDocCache(),
+		tracks,
+		sender,
+	)
 
 	err := svc.SendTrack(t.Context(), testPeer(), "123")
 	require.NoError(t, err)
@@ -147,7 +159,13 @@ func TestSendTrackMetadataCacheWriteFailureContinues(t *testing.T) {
 	tracks := newMemTracks(t, map[string][]byte{"123": []byte("audio")})
 	tracks.meta["123"] = meta
 	sender := newMemSender()
-	svc := telegram.NewTrackService(zerolog.New(&logs), metaCache, newMemDocCache(), tracks, sender)
+	svc := telegram.NewTrackService(
+		zerolog.New(&logs),
+		metaCache,
+		newMemDocCache(),
+		tracks,
+		sender,
+	)
 
 	err := svc.SendTrack(t.Context(), testPeer(), "123")
 	require.NoError(t, err)
@@ -165,7 +183,13 @@ func TestSendTrackSameBytesReuseUploadedDocument(t *testing.T) {
 	tracks.meta["123"] = testMeta("Song")
 	docs := newMemDocCache()
 	sender := newMemSender()
-	svc := telegram.NewTrackService(zerolog.Nop(), newMemMetaCache(), docs, tracks, sender)
+	svc := telegram.NewTrackService(
+		zerolog.Nop(),
+		newMemMetaCache(),
+		docs,
+		tracks,
+		sender,
+	)
 	peer := testPeer()
 
 	require.NoError(t, svc.SendTrack(t.Context(), peer, "123"))
@@ -188,7 +212,13 @@ func TestSendTrackDifferentBytesDoNotReuseOldDocument(t *testing.T) {
 	tracks.meta["123"] = testMeta("Song")
 	docs := newMemDocCache()
 	sender := newMemSender()
-	svc := telegram.NewTrackService(zerolog.Nop(), newMemMetaCache(), docs, tracks, sender)
+	svc := telegram.NewTrackService(
+		zerolog.Nop(),
+		newMemMetaCache(),
+		docs,
+		tracks,
+		sender,
+	)
 	peer := testPeer()
 
 	require.NoError(t, svc.SendTrack(t.Context(), peer, "123"))
@@ -218,7 +248,13 @@ func TestSendTrackDifferentTrackIDsStayDistinct(t *testing.T) {
 	tracks.meta["222"] = testMeta("Two")
 	docs := newMemDocCache()
 	sender := newMemSender()
-	svc := telegram.NewTrackService(zerolog.Nop(), newMemMetaCache(), docs, tracks, sender)
+	svc := telegram.NewTrackService(
+		zerolog.Nop(),
+		newMemMetaCache(),
+		docs,
+		tracks,
+		sender,
+	)
 	peer := testPeer()
 
 	require.NoError(t, svc.SendTrack(t.Context(), peer, "111"))
@@ -242,7 +278,13 @@ func TestSendTrackUploadsAndCachesOnDocumentMiss(t *testing.T) {
 	tracks.meta["123"] = testMeta("Song")
 	docs := newMemDocCache()
 	sender := newMemSender()
-	svc := telegram.NewTrackService(zerolog.Nop(), newMemMetaCache(), docs, tracks, sender)
+	svc := telegram.NewTrackService(
+		zerolog.Nop(),
+		newMemMetaCache(),
+		docs,
+		tracks,
+		sender,
+	)
 
 	err := svc.SendTrack(t.Context(), testPeer(), "123")
 	require.NoError(t, err)
@@ -267,7 +309,13 @@ func TestSendTrackUsesCachedDocumentWithoutUpload(t *testing.T) {
 	key := telegram.TelegramAudioCacheKey("123", sha256Hex(body))
 	docs.items[key] = cached
 	sender := newMemSender()
-	svc := telegram.NewTrackService(zerolog.Nop(), newMemMetaCache(), docs, tracks, sender)
+	svc := telegram.NewTrackService(
+		zerolog.Nop(),
+		newMemMetaCache(),
+		docs,
+		tracks,
+		sender,
+	)
 
 	err := svc.SendTrack(t.Context(), testPeer(), "123")
 	require.NoError(t, err)
@@ -287,7 +335,13 @@ func TestSendTrackCachedSendOrdinaryErrorDoesNotRefreshOrUpload(t *testing.T) {
 	docs.items[telegram.TelegramAudioCacheKey("123", sha256Hex(body))] = sampleDocument(7, []byte{1})
 	sender := newMemSender()
 	sender.sendErrs = []error{errors.New("network down")}
-	svc := telegram.NewTrackService(zerolog.Nop(), newMemMetaCache(), docs, tracks, sender)
+	svc := telegram.NewTrackService(
+		zerolog.Nop(),
+		newMemMetaCache(),
+		docs,
+		tracks,
+		sender,
+	)
 
 	err := svc.SendTrack(t.Context(), testPeer(), "123")
 	require.ErrorContains(t, err, "send cached Telegram document")
@@ -312,7 +366,13 @@ func TestSendTrackRefreshesExpiredFileReferenceWithoutUpload(t *testing.T) {
 	sender := newMemSender()
 	sender.sendErrs = []error{tgerr.New(400, "FILE_REFERENCE_0_EXPIRED"), nil}
 	sender.refreshed = refreshed
-	svc := telegram.NewTrackService(zerolog.Nop(), newMemMetaCache(), docs, tracks, sender)
+	svc := telegram.NewTrackService(
+		zerolog.Nop(),
+		newMemMetaCache(),
+		docs,
+		tracks,
+		sender,
+	)
 
 	err := svc.SendTrack(t.Context(), testPeer(), "123")
 	require.NoError(t, err)
@@ -336,7 +396,13 @@ func TestSendTrackReuploadsWhenOriginalMessageIsInaccessible(t *testing.T) {
 	sender := newMemSender()
 	sender.sendErrs = []error{tgerr.New(400, "FILE_REFERENCE_EXPIRED")}
 	sender.refreshErr = fmt.Errorf("deleted: %w", telegram.ErrMessageNotAccessible)
-	svc := telegram.NewTrackService(zerolog.Nop(), newMemMetaCache(), docs, tracks, sender)
+	svc := telegram.NewTrackService(
+		zerolog.Nop(),
+		newMemMetaCache(),
+		docs,
+		tracks,
+		sender,
+	)
 
 	err := svc.SendTrack(t.Context(), testPeer(), "123")
 	require.NoError(t, err)
@@ -357,7 +423,13 @@ func TestSendTrackRefreshFailureDoesNotReupload(t *testing.T) {
 	sender := newMemSender()
 	sender.sendErrs = []error{tgerr.New(400, "FILE_REFERENCE_EXPIRED")}
 	sender.refreshErr = fmt.Errorf("get message: %w", context.DeadlineExceeded)
-	svc := telegram.NewTrackService(zerolog.Nop(), newMemMetaCache(), docs, tracks, sender)
+	svc := telegram.NewTrackService(
+		zerolog.Nop(),
+		newMemMetaCache(),
+		docs,
+		tracks,
+		sender,
+	)
 
 	err := svc.SendTrack(t.Context(), testPeer(), "123")
 	require.ErrorContains(t, err, "refresh Telegram document reference")
@@ -381,7 +453,13 @@ func TestSendTrackRefreshRetryOrdinaryError(t *testing.T) {
 		errors.New("peer flooded"),
 	}
 	sender.refreshed = sampleDocument(7, []byte("fresh"))
-	svc := telegram.NewTrackService(zerolog.Nop(), newMemMetaCache(), docs, tracks, sender)
+	svc := telegram.NewTrackService(
+		zerolog.Nop(),
+		newMemMetaCache(),
+		docs,
+		tracks,
+		sender,
+	)
 
 	err := svc.SendTrack(t.Context(), testPeer(), "123")
 	require.ErrorContains(t, err, "send refreshed Telegram document")
@@ -405,7 +483,13 @@ func TestSendTrackReturnsErrorWhenRefreshedReferenceIsRejected(t *testing.T) {
 		tgerr.New(400, "FILE_REFERENCE_INVALID"),
 	}
 	sender.refreshed = sampleDocument(7, []byte("fresh"))
-	svc := telegram.NewTrackService(zerolog.Nop(), newMemMetaCache(), docs, tracks, sender)
+	svc := telegram.NewTrackService(
+		zerolog.Nop(),
+		newMemMetaCache(),
+		docs,
+		tracks,
+		sender,
+	)
 
 	err := svc.SendTrack(t.Context(), testPeer(), "123")
 	require.ErrorContains(t, err, "send refreshed Telegram document")
@@ -425,7 +509,13 @@ func TestSendTrackDocumentCacheWriteFailureStillSucceeds(t *testing.T) {
 	docs := newMemDocCache()
 	docs.putErr = errCacheWrite
 	sender := newMemSender()
-	svc := telegram.NewTrackService(zerolog.New(&logs), newMemMetaCache(), docs, tracks, sender)
+	svc := telegram.NewTrackService(
+		zerolog.New(&logs),
+		newMemMetaCache(),
+		docs,
+		tracks,
+		sender,
+	)
 
 	err := svc.SendTrack(t.Context(), testPeer(), "123")
 	require.NoError(t, err)
@@ -789,7 +879,16 @@ func testMeta(title string) types.StoredTrack {
 		Ext:          "flac",
 		Quality:      "FLAC",
 		AlbumTitle:   "Album",
-		ReleaseDate:  time.Date(2020, 1, 2, 0, 0, 0, 0, time.UTC),
+		ReleaseDate: time.Date(
+			2020,
+			1,
+			2,
+			0,
+			0,
+			0,
+			0,
+			time.UTC,
+		),
 	}
 }
 

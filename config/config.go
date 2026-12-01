@@ -165,23 +165,27 @@ func (b *Bot) validate() error {
 		return err
 	}
 
-	if i, err := os.Lstat(b.CredsDir); nil != err {
+	credsDir, err := os.Lstat(b.CredsDir)
+	if nil != err {
 		if errors.Is(err, os.ErrNotExist) {
 			return errors.New("creds_dir does not exist")
 		}
 
 		return fmt.Errorf("stat creds_dir: %v", err)
-	} else if !i.IsDir() {
+	}
+	if !credsDir.IsDir() {
 		return errors.New("creds_dir must be a directory")
 	}
 
-	if i, err := os.Lstat(b.DownloadsDir); nil != err {
+	downloadsDir, err := os.Lstat(b.DownloadsDir)
+	if nil != err {
 		if errors.Is(err, os.ErrNotExist) {
 			return errors.New("downloads_dir does not exist")
 		}
 
 		return fmt.Errorf("stat downloads_dir: %v", err)
-	} else if !i.IsDir() {
+	}
+	if !downloadsDir.IsDir() {
 		return errors.New("downloads_dir must be a directory")
 	}
 
@@ -709,7 +713,8 @@ func (tup *TelegramUploadPeer) validate() error {
 
 	if tup.Kind == "" {
 		return errors.New("kind is required")
-	} else if !slices.Contains([]string{"user", "chat", "channel"}, tup.Kind) {
+	}
+	if !slices.Contains([]string{"user", "chat", "channel"}, tup.Kind) {
 		return fmt.Errorf("invalid peer kind: %s. must be one of: user, chat, channel", tup.Kind)
 	}
 
@@ -749,7 +754,8 @@ func load(filename string, needsBotToken bool, validate func(*Config) error) (*C
 	}
 
 	data, err := os.ReadFile(filename)
-	if err != nil && (!useDefault || !errors.Is(err, os.ErrNotExist)) {
+	missingDefault := useDefault && errors.Is(err, os.ErrNotExist)
+	if err != nil && !missingDefault {
 		return nil, fmt.Errorf("read config file %q: %w", filename, err)
 	}
 

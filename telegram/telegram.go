@@ -23,7 +23,13 @@ import (
 )
 
 func Login(ctx context.Context, logger zerolog.Logger, conf config.Telegram) (err error) {
-	return LoginWithTerminal(ctx, logger, conf, os.Stdin, os.Stdout)
+	return LoginWithTerminal(
+		ctx,
+		logger,
+		conf,
+		os.Stdin,
+		os.Stdout,
+	)
 }
 
 func LoginWithTerminal(
@@ -35,7 +41,11 @@ func LoginWithTerminal(
 ) (err error) {
 	stdin, inputOK := input.(*os.File)
 	stdout, outputOK := output.(*os.File)
-	if !inputOK || !outputOK || !isatty.IsTerminal(stdin.Fd()) || !isatty.IsTerminal(stdout.Fd()) {
+	if !inputOK || !outputOK {
+		return syscall.ENOTTY
+	}
+
+	if !isatty.IsTerminal(stdin.Fd()) || !isatty.IsTerminal(stdout.Fd()) {
 		return syscall.ENOTTY
 	}
 
@@ -49,7 +59,12 @@ func LoginWithTerminal(
 		}
 	}()
 
-	opts, err := newClientOptions(ctx, logger, storage, conf)
+	opts, err := newClientOptions(
+		ctx,
+		logger,
+		storage,
+		conf,
+	)
 	if nil != err {
 		return fmt.Errorf("get client options: %w", err)
 	}
@@ -154,7 +169,12 @@ func Logout(ctx context.Context, logger zerolog.Logger, conf config.Telegram) (e
 		}
 	}()
 
-	opts, err := newClientOptions(ctx, logger, storage, conf)
+	opts, err := newClientOptions(
+		ctx,
+		logger,
+		storage,
+		conf,
+	)
 	if nil != err {
 		return fmt.Errorf("get client options: %w", err)
 	}

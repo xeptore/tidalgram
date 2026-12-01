@@ -1,4 +1,4 @@
-package fs
+package fs_test
 
 import (
 	"os"
@@ -6,16 +6,19 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/xeptore/tidalgram/tidal/fs"
 	"github.com/xeptore/tidalgram/tidal/types"
 )
 
 func TestAuthFileJSON(t *testing.T) {
-	file := AuthFile(filepath.Join(t.TempDir(), "auth.json"))
+	t.Parallel()
+
+	file := fs.AuthFile(filepath.Join(t.TempDir(), "auth.json"))
 	legacy := `{"token":"access","refresh_token":"refresh","expires_at":123,"country_code":"DE"}`
 	if err := os.WriteFile(string(file), []byte(legacy+"\n"), 0o600); nil != err {
 		t.Fatal(err)
 	}
-	want := AuthFileContent{Token: "access", RefreshToken: "refresh", ExpiresAt: 123, CountryCode: "DE"}
+	want := fs.AuthFileContent{Token: "access", RefreshToken: "refresh", ExpiresAt: 123, CountryCode: "DE"}
 	got, err := file.Read()
 	if nil != err || nil == got || *got != want {
 		t.Fatalf("read legacy auth file: got %+v, %v", got, err)
@@ -30,6 +33,9 @@ func TestAuthFileJSON(t *testing.T) {
 		{name: "trailing value", body: legacy + " {}"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			file := fs.AuthFile(filepath.Join(t.TempDir(), "auth.json"))
 			if err := os.WriteFile(string(file), []byte(test.body), 0o600); nil != err {
 				t.Fatal(err)
 			}
@@ -41,8 +47,11 @@ func TestAuthFileJSON(t *testing.T) {
 }
 
 func TestInfoFileJSON(t *testing.T) {
-	file := InfoFile[types.StoredAlbumTrack]{Path: filepath.Join(t.TempDir(), "track.json")}
-	legacy := `{"artists":null,"title":"Track","duration":180,"track_number":1,"volume_number":1,"version":null,"cover_id":"cover","ext":"flac","quality":"LOSSLESS"}`
+	t.Parallel()
+
+	file := fs.InfoFile[types.StoredAlbumTrack]{Path: filepath.Join(t.TempDir(), "track.json")}
+	legacy := `{"artists":null,"title":"Track","duration":180,"track_number":1,"volume_number":1,` +
+		`"version":null,"cover_id":"cover","ext":"flac","quality":"LOSSLESS"}`
 	if err := os.WriteFile(file.Path, []byte(legacy+"\n"), 0o600); nil != err {
 		t.Fatal(err)
 	}

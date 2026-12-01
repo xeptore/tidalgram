@@ -84,7 +84,7 @@ func ContainsTrackID(text string, trackID string) bool {
 		return false
 	}
 
-	from := 0
+	var from int
 	for {
 		rel := strings.Index(text[from:], trackID)
 		if rel < 0 {
@@ -119,7 +119,7 @@ func (u *Uploader) sendAlbumTracks(
 	}
 
 	slots := make([]albumSlot, len(tracks))
-	needsUpload := false
+	var needsUpload bool
 	for i := range tracks {
 		trackLogger := logger.With().Int("index", i).Str("track_id", tracks[i].id).Logger()
 		digest, err := FileSHA256(ctx, trackLogger, tracks[i].audioPath)
@@ -165,11 +165,21 @@ func (u *Uploader) sendAlbumTracks(
 	stopTyping := u.startTyping(ctx, monitor, logger)
 	defer stopTyping()
 
-	if err := u.prepareAlbumSlots(ctx, logger, slots, sharedCover); nil != err {
+	if err := u.prepareAlbumSlots(
+		ctx,
+		logger,
+		slots,
+		sharedCover,
+	); nil != err {
 		return err
 	}
 
-	if err := u.dispatchAlbum(ctx, logger, slots, loadSharedCover); nil != err {
+	if err := u.dispatchAlbum(
+		ctx,
+		logger,
+		slots,
+		loadSharedCover,
+	); nil != err {
 		return err
 	}
 
@@ -204,7 +214,12 @@ func (u *Uploader) prepareAlbumSlots(
 				return fmt.Errorf("upload album track: %w", err)
 			}
 
-			media, err := u.freshAlbumMedia(wgctx, logger, &slots[i], sharedCover)
+			media, err := u.freshAlbumMedia(
+				wgctx,
+				logger,
+				&slots[i],
+				sharedCover,
+			)
 			if nil != err {
 				return err
 			}
@@ -239,7 +254,12 @@ func (u *Uploader) dispatchAlbum(
 			return err
 		}
 
-		if err := u.refreshAlbumSlots(ctx, logger, slots, loadSharedCover); nil != err {
+		if err := u.refreshAlbumSlots(
+			ctx,
+			logger,
+			slots,
+			loadSharedCover,
+		); nil != err {
 			return err
 		}
 
@@ -266,7 +286,15 @@ func (u *Uploader) refreshAlbumSlots(
 		}
 
 		trackLogger := logger.With().Int("index", i).Str("track_id", slots[i].track.id).Logger()
-		refreshed, err := recoverUploadedDocument(ctx, trackLogger, u, u.docCache, slots[i].track.id, slots[i].digest, *slots[i].cached)
+		refreshed, err := recoverUploadedDocument(
+			ctx,
+			trackLogger,
+			u,
+			u.docCache,
+			slots[i].track.id,
+			slots[i].digest,
+			*slots[i].cached,
+		)
 		if err != nil {
 			return err
 		}
@@ -279,7 +307,12 @@ func (u *Uploader) refreshAlbumSlots(
 				}
 			}
 
-			media, err := u.freshAlbumMedia(ctx, logger, &slots[i], sharedCover)
+			media, err := u.freshAlbumMedia(
+				ctx,
+				logger,
+				&slots[i],
+				sharedCover,
+			)
 			if nil != err {
 				return err
 			}
@@ -323,7 +356,13 @@ func (u *Uploader) rememberAlbumUploads(logger zerolog.Logger, slots []albumSlot
 			continue
 		}
 
-		rememberUploadedDocument(trackLogger, u.docCache, slots[i].track.id, slots[i].digest, doc)
+		rememberUploadedDocument(
+			trackLogger,
+			u.docCache,
+			slots[i].track.id,
+			slots[i].digest,
+			doc,
+		)
 	}
 }
 
@@ -333,18 +372,13 @@ func (u *Uploader) sendAlbumSlots(ctx context.Context, slots []albumSlot) (tg.Up
 		media[i] = slots[i].media
 	}
 
-	var rest []message.MultiMediaOption
-	if len(media) > 1 {
-		rest = media[1:]
-	}
-
 	updates, err := message.
 		NewSender(u.client).
 		To(u.peer).
 		Clear().
 		Background().
 		Silent().
-		Album(ctx, media[0], rest...)
+		Album(ctx, media[0], media[1:]...)
 	if nil != err {
 		return nil, fmt.Errorf("send album: %w", err)
 	}

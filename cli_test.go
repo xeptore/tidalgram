@@ -38,15 +38,29 @@ func TestCommandHelpAndUsage(t *testing.T) {
 			cmd.Writer, cmd.ErrWriter = &stdout, &stderr
 			err := cmd.Run(t.Context(), append([]string{"tidalgram"}, tt.args...))
 			if tt.want != "" {
-				if err != nil || !strings.Contains(stdout.String(), tt.want) || stderr.Len() != 0 {
-					t.Fatalf("got error %v, stdout %q, stderr %q", err, &stdout, &stderr)
+				hasExpectedHelp := strings.Contains(stdout.String(), tt.want)
+				if err != nil || !hasExpectedHelp || stderr.Len() != 0 {
+					t.Fatalf(
+						"got error %v, stdout %q, stderr %q",
+						err,
+						&stdout,
+						&stderr,
+					)
 				}
+
 				return
 			}
 
 			code, ok := errors.AsType[cli.ExitCoder](err)
-			if !ok || code.ExitCode() != exitUsage || stdout.Len() != 0 || stderr.Len() != 0 {
-				t.Fatalf("got error %v, stdout %q, stderr %q", err, &stdout, &stderr)
+			isUsageError := ok && code.ExitCode() == exitUsage
+			hasOutput := stdout.Len() != 0 || stderr.Len() != 0
+			if !isUsageError || hasOutput {
+				t.Fatalf(
+					"got error %v, stdout %q, stderr %q",
+					err,
+					&stdout,
+					&stderr,
+				)
 			}
 		})
 	}

@@ -29,6 +29,7 @@ func (w *Worker) TryAcquireJob(ctx context.Context) (context.Context, func(), bo
 		cancel(nil)
 		w.cancel = nil
 	})
+
 	return ctx, release, true
 }
 
@@ -40,5 +41,6 @@ func (w *Worker) CancelJob() bool {
 	}
 
 	w.cancel(ErrJobCanceled)
+
 	return true
 }

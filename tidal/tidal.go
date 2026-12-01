@@ -43,7 +43,13 @@ func NewClient(logger zerolog.Logger, credsDir, dlDir string, conf config.Tidal)
 	var (
 		c       = cache.New()
 		dlDirFs = fs.DownloadsDirFrom(dlDir)
-		dl      = downloader.NewDownloader(dlDirFs, conf.Downloader, a, c, transport)
+		dl      = downloader.NewDownloader(
+			dlDirFs,
+			conf.Downloader,
+			a,
+			c,
+			transport,
+		)
 	)
 
 	return &Client{
@@ -155,10 +161,9 @@ func NormalizePathParts(path string) []string {
 		startIdx = 1
 	}
 
-	// Copy parts, skipping empty strings
-	for i := startIdx; i < len(pathParts); i++ {
-		if pathParts[i] != "" {
-			result = append(result, pathParts[i])
+	for _, part := range pathParts[startIdx:] {
+		if part != "" {
+			result = append(result, part)
 		}
 	}
 

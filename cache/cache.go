@@ -54,16 +54,25 @@ func New() *Cache {
 			trackCreditsCache.Stop()
 		}),
 		AlbumsMeta: AlbumsMetaCache{
-			c:       albumsMetaCache,
-			pending: pendingFetches{mu: sync.Mutex{}, keys: nil},
+			c: albumsMetaCache,
+			pending: pendingFetches{
+				mu:   sync.Mutex{},
+				keys: make(map[string]chan struct{}),
+			},
 		},
 		Covers: DownloadedCoversCache{
-			c:       downloadedCoversCache,
-			pending: pendingFetches{mu: sync.Mutex{}, keys: nil},
+			c: downloadedCoversCache,
+			pending: pendingFetches{
+				mu:   sync.Mutex{},
+				keys: make(map[string]chan struct{}),
+			},
 		},
 		TrackCredits: TrackCreditsCache{
-			c:       trackCreditsCache,
-			pending: pendingFetches{mu: sync.Mutex{}, keys: nil},
+			c: trackCreditsCache,
+			pending: pendingFetches{
+				mu:   sync.Mutex{},
+				keys: make(map[string]chan struct{}),
+			},
 		},
 	}
 }
@@ -79,7 +88,14 @@ func (dcc *DownloadedCoversCache) Fetch(
 	ttl time.Duration,
 	fetch func() ([]byte, error),
 ) (*ccache.Item[[]byte], error) {
-	v, err := fetchCached(ctx, dcc.c, &dcc.pending, k, ttl, fetch)
+	v, err := fetchCached(
+		ctx,
+		dcc.c,
+		&dcc.pending,
+		k,
+		ttl,
+		fetch,
+	)
 	if nil != err {
 		return nil, fmt.Errorf("fetch cover: %w", err)
 	}
@@ -98,7 +114,14 @@ func (amc *AlbumsMetaCache) Fetch(
 	ttl time.Duration,
 	fetch func() (*types.AlbumMeta, error),
 ) (*ccache.Item[*types.AlbumMeta], error) {
-	v, err := fetchCached(ctx, amc.c, &amc.pending, k, ttl, fetch)
+	v, err := fetchCached(
+		ctx,
+		amc.c,
+		&amc.pending,
+		k,
+		ttl,
+		fetch,
+	)
 	if nil != err {
 		return nil, fmt.Errorf("fetch album meta: %w", err)
 	}
@@ -117,7 +140,14 @@ func (tcc *TrackCreditsCache) Fetch(
 	ttl time.Duration,
 	fetch func() (*types.TrackCredits, error),
 ) (*ccache.Item[*types.TrackCredits], error) {
-	v, err := fetchCached(ctx, tcc.c, &tcc.pending, k, ttl, fetch)
+	v, err := fetchCached(
+		ctx,
+		tcc.c,
+		&tcc.pending,
+		k,
+		ttl,
+		fetch,
+	)
 	if nil != err {
 		return nil, fmt.Errorf("fetch track credits: %w", err)
 	}
@@ -147,6 +177,7 @@ func fetchCached[T any](
 	ttl time.Duration,
 	fetch func() (T, error),
 ) (*ccache.Item[T], error) {
+	var done chan struct{}
 	for {
 		if err := ctx.Err(); nil != err {
 			return nil, fmt.Errorf("fetch canceled: %w", err)
@@ -156,34 +187,34 @@ func fetchCached[T any](
 		}
 
 		pending.mu.Lock()
-		done, exists := pending.keys[key]
+		inFlight, exists := pending.keys[key]
 		if !exists {
 			done = make(chan struct{})
-			if nil == pending.keys {
-				pending.keys = make(map[string]chan struct{})
-			}
 			pending.keys[key] = done
 			pending.mu.Unlock()
-			defer func() {
-				pending.mu.Lock()
-				delete(pending.keys, key)
-				close(done)
-				pending.mu.Unlock()
-			}()
 
-			item, err := c.Fetch(key, ttl, fetch)
-			if nil != err {
-				return nil, fmt.Errorf("load cache entry: %w", err)
-			}
-
-			return item, nil
+			break
 		}
 		pending.mu.Unlock()
 
 		select {
 		case <-ctx.Done():
 			return nil, fmt.Errorf("wait for cache entry: %w", ctx.Err())
-		case <-done:
+		case <-inFlight:
 		}
 	}
+
+	defer func() {
+		pending.mu.Lock()
+		delete(pending.keys, key)
+		close(done)
+		pending.mu.Unlock()
+	}()
+
+	item, err := c.Fetch(key, ttl, fetch)
+	if nil != err {
+		return nil, fmt.Errorf("load cache entry: %w", err)
+	}
+
+	return item, nil
 }

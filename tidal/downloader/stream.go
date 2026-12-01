@@ -21,7 +21,13 @@ import (
 )
 
 type Stream interface {
-	saveTo(ctx context.Context, logger zerolog.Logger, transport http.RoundTripper, accessToken string, fileName string) error
+	saveTo(
+		ctx context.Context,
+		logger zerolog.Logger,
+		transport http.RoundTripper,
+		accessToken string,
+		fileName string,
+	) error
 }
 
 func (d *Downloader) getStream(
@@ -48,7 +54,12 @@ func (d *Downloader) getStream(
 	params.Add("usage", "PLAYBACK")
 
 	reqURL.RawQuery = params.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL.String(), nil)
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodGet,
+		reqURL.String(),
+		nil,
+	)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to create get track stream URLs request")
 		return nil, "", "", fmt.Errorf("create get track stream URLs request: %v", err)
@@ -82,17 +93,31 @@ func (d *Downloader) getStream(
 			return nil, "", "", fmt.Errorf("read 401 response body: %w", err)
 		}
 
-		if ok, err := httputil.IsTokenExpiredResponse(respBytes); nil != err {
-			logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to check if 401 response is token expired")
-			return nil, "", "", fmt.Errorf("check if 401 response is token expired: %v", err)
-		} else if ok {
+		expired, expiredErr := httputil.IsTokenExpiredResponse(respBytes)
+		if nil != expiredErr {
+			logger.Error().
+				Err(expiredErr).
+				Bytes("response_body", respBytes).
+				Msg("Failed to check if 401 response is token expired")
+
+			return nil, "", "", fmt.Errorf("check if 401 response is token expired: %v", expiredErr)
+		}
+
+		if expired {
 			return nil, "", "", auth.ErrUnauthorized
 		}
 
-		if ok, err := httputil.IsTokenInvalidResponse(respBytes); nil != err {
-			logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to check if 401 response is token invalid")
-			return nil, "", "", fmt.Errorf("check if 401 response is token invalid: %v", err)
-		} else if ok {
+		invalid, invalidErr := httputil.IsTokenInvalidResponse(respBytes)
+		if nil != invalidErr {
+			logger.Error().
+				Err(invalidErr).
+				Bytes("response_body", respBytes).
+				Msg("Failed to check if 401 response is token invalid")
+
+			return nil, "", "", fmt.Errorf("check if 401 response is token invalid: %v", invalidErr)
+		}
+
+		if invalid {
 			return nil, "", "", auth.ErrUnauthorized
 		}
 
@@ -108,10 +133,17 @@ func (d *Downloader) getStream(
 			return nil, "", "", fmt.Errorf("read 403 response body: %w", err)
 		}
 
-		if ok, err := httputil.IsTooManyErrorResponse(resp, respBytes); nil != err {
-			logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to check if 403 response is too many requests")
-			return nil, "", "", fmt.Errorf("check if 403 response is too many requests: %v", err)
-		} else if ok {
+		rateLimited, rateLimitedErr := httputil.IsTooManyErrorResponse(resp, respBytes)
+		if nil != rateLimitedErr {
+			logger.Error().
+				Err(rateLimitedErr).
+				Bytes("response_body", respBytes).
+				Msg("Failed to check if 403 response is too many requests")
+
+			return nil, "", "", fmt.Errorf("check if 403 response is too many requests: %v", rateLimitedErr)
+		}
+
+		if rateLimited {
 			return nil, "", "", ErrTooManyRequests
 		}
 

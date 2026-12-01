@@ -47,17 +47,31 @@ type TrackMeta struct {
 
 func (d *Downloader) track(ctx context.Context, logger zerolog.Logger, id string) (err error) {
 	creds := d.auth.Credentials()
-	track, err := d.getTrackMeta(ctx, logger, creds.Token, creds.CountryCode, id)
+	track, err := d.getTrackMeta(
+		ctx,
+		logger,
+		creds.Token,
+		creds.CountryCode,
+		id,
+	)
 	if nil != err {
 		return fmt.Errorf("get track meta: %w", err)
 	}
 
 	trackFs := d.dir.Track(id)
-	if exists, err := trackFs.Cover.AlreadyDownloaded(); nil != err {
-		logger.Error().Err(err).Msg("Failed to check if track cover exists")
-		return fmt.Errorf("check if track cover exists: %v", err)
-	} else if !exists {
-		coverBytes, err := d.getCover(ctx, logger, creds.Token, track.CoverID)
+	exists, statErr := trackFs.Cover.AlreadyDownloaded()
+	if nil != statErr {
+		logger.Error().Err(statErr).Msg("Failed to check if track cover exists")
+		return fmt.Errorf("check if track cover exists: %v", statErr)
+	}
+
+	if !exists {
+		coverBytes, err := d.getCover(
+			ctx,
+			logger,
+			creds.Token,
+			track.CoverID,
+		)
 		if nil != err {
 			return fmt.Errorf("get track cover: %w", err)
 		}
@@ -67,23 +81,47 @@ func (d *Downloader) track(ctx context.Context, logger zerolog.Logger, id string
 		}
 	}
 
+	//nolint:wrapcheck // SaveTrack reports the failed file operation.
 	return fs.SaveTrack(trackFs.Path, trackFs.InfoFile, func() (types.StoredTrack, error) {
-		ext, quality, err := d.downloadTrack(ctx, logger, creds.Token, id, trackFs.Path)
+		ext, quality, err := d.downloadTrack(
+			ctx,
+			logger,
+			creds.Token,
+			id,
+			trackFs.Path,
+		)
 		if nil != err {
 			return types.StoredTrack{}, fmt.Errorf("download track: %w", err)
 		}
 
-		trackCredits, err := d.getTrackCredits(ctx, logger, creds.Token, id)
+		trackCredits, err := d.getTrackCredits(
+			ctx,
+			logger,
+			creds.Token,
+			id,
+		)
 		if nil != err {
 			return types.StoredTrack{}, fmt.Errorf("get track credits: %w", err)
 		}
 
-		trackLyrics, err := d.downloadTrackLyrics(ctx, logger, creds.Token, creds.CountryCode, id)
+		trackLyrics, err := d.downloadTrackLyrics(
+			ctx,
+			logger,
+			creds.Token,
+			creds.CountryCode,
+			id,
+		)
 		if nil != err {
 			return types.StoredTrack{}, fmt.Errorf("download track lyrics: %w", err)
 		}
 
-		album, err := d.getAlbumMeta(ctx, logger, creds.Token, creds.CountryCode, track.AlbumID)
+		album, err := d.getAlbumMeta(
+			ctx,
+			logger,
+			creds.Token,
+			creds.CountryCode,
+			track.AlbumID,
+		)
 		if nil != err {
 			return types.StoredTrack{}, fmt.Errorf("get album meta: %w", err)
 		}
@@ -107,7 +145,12 @@ func (d *Downloader) track(ctx context.Context, logger zerolog.Logger, id string
 			Lyrics:       trackLyrics,
 			Ext:          ext,
 		}
-		if err := embedTrackAttributes(ctx, logger, trackFs.Path, attrs); nil != err {
+		if err := embedTrackAttributes(
+			ctx,
+			logger,
+			trackFs.Path,
+			attrs,
+		); nil != err {
 			return types.StoredTrack{}, fmt.Errorf("embed track attributes: %v", err)
 		}
 
@@ -142,7 +185,12 @@ func (d *Downloader) getTrackMeta(
 	reqParams.Add("countryCode", countryCode)
 	reqURL.RawQuery = reqParams.Encode()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL.String(), nil)
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodGet,
+		reqURL.String(),
+		nil,
+	)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to create get track info request")
 		return nil, fmt.Errorf("create get track info request: %w", err)
@@ -173,17 +221,31 @@ func (d *Downloader) getTrackMeta(
 			return nil, fmt.Errorf("read 401 response body: %w", err)
 		}
 
-		if ok, err := httputil.IsTokenExpiredResponse(respBytes); nil != err {
-			logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to check if 401 response is token expired")
-			return nil, fmt.Errorf("check if 401 response is token expired: %v", err)
-		} else if ok {
+		expired, expiredErr := httputil.IsTokenExpiredResponse(respBytes)
+		if nil != expiredErr {
+			logger.Error().
+				Err(expiredErr).
+				Bytes("response_body", respBytes).
+				Msg("Failed to check if 401 response is token expired")
+
+			return nil, fmt.Errorf("check if 401 response is token expired: %v", expiredErr)
+		}
+
+		if expired {
 			return nil, auth.ErrUnauthorized
 		}
 
-		if ok, err := httputil.IsTokenInvalidResponse(respBytes); nil != err {
-			logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to check if 401 response is token invalid")
-			return nil, fmt.Errorf("check if 401 response is token invalid: %v", err)
-		} else if ok {
+		invalid, invalidErr := httputil.IsTokenInvalidResponse(respBytes)
+		if nil != invalidErr {
+			logger.Error().
+				Err(invalidErr).
+				Bytes("response_body", respBytes).
+				Msg("Failed to check if 401 response is token invalid")
+
+			return nil, fmt.Errorf("check if 401 response is token invalid: %v", invalidErr)
+		}
+
+		if invalid {
 			return nil, auth.ErrUnauthorized
 		}
 
@@ -199,10 +261,17 @@ func (d *Downloader) getTrackMeta(
 			return nil, fmt.Errorf("read 403 response body: %w", err)
 		}
 
-		if ok, err := httputil.IsTooManyErrorResponse(resp, respBytes); nil != err {
-			logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to check if 403 response is too many requests")
-			return nil, fmt.Errorf("check if 403 response is too many requests: %v", err)
-		} else if ok {
+		rateLimited, rateLimitedErr := httputil.IsTooManyErrorResponse(resp, respBytes)
+		if nil != rateLimitedErr {
+			logger.Error().
+				Err(rateLimitedErr).
+				Bytes("response_body", respBytes).
+				Msg("Failed to check if 403 response is too many requests")
+
+			return nil, fmt.Errorf("check if 403 response is too many requests: %v", rateLimitedErr)
+		}
+
+		if rateLimited {
 			return nil, ErrTooManyRequests
 		}
 
@@ -296,7 +365,12 @@ func (d *Downloader) downloadTrack(
 ) (ext string, quality string, err error) {
 	logger = logger.With().Str("file_name", fileName).Logger()
 
-	stream, ext, quality, err := d.getStream(ctx, logger, accessToken, id)
+	stream, ext, quality, err := d.getStream(
+		ctx,
+		logger,
+		accessToken,
+		id,
+	)
 	if nil != err {
 		return "", "", fmt.Errorf("get track stream: %w", err)
 	}
@@ -309,7 +383,13 @@ func (d *Downloader) downloadTrack(
 		return "", "", fmt.Errorf("wait to download track: %w", ctx.Err())
 	}
 
-	if err := stream.saveTo(ctx, logger, d.transport, accessToken, fileName); nil != err {
+	if err := stream.saveTo(
+		ctx,
+		logger,
+		d.transport,
+		accessToken,
+		fileName,
+	); nil != err {
 		return "", "", fmt.Errorf("download track: %w", err)
 	}
 
@@ -327,7 +407,12 @@ func (d *Downloader) getTrackCredits(
 		id,
 		cache.DefaultTrackCreditsTTL,
 		func() (*types.TrackCredits, error) {
-			return d.downloadTrackCredits(ctx, logger, accessToken, id)
+			return d.downloadTrackCredits(
+				ctx,
+				logger,
+				accessToken,
+				id,
+			)
 		},
 	)
 	if nil != err {
@@ -357,7 +442,12 @@ func (d *Downloader) downloadTrackCredits(
 	for page := 0; ; page++ {
 		logger := logger.With().Int("page", page).Str("page_url", pageURL.String()).Logger()
 
-		pageIncluded, next, err := d.fetchTrackCreditsPage(ctx, logger, accessToken, pageURL.String())
+		pageIncluded, next, err := d.fetchTrackCreditsPage(
+			ctx,
+			logger,
+			accessToken,
+			pageURL.String(),
+		)
 		if nil != err {
 			return nil, fmt.Errorf("fetch track credits page: %w", err)
 		}
@@ -383,7 +473,12 @@ func (d *Downloader) fetchTrackCreditsPage(
 	accessToken string,
 	pageURL string,
 ) (included []trackCreditsIncludedItem, next string, err error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, pageURL, nil)
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodGet,
+		pageURL,
+		nil,
+	)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to create get track credits request")
 		return nil, "", fmt.Errorf("create get track credits request %s: %w", pageURL, err)
@@ -417,17 +512,31 @@ func (d *Downloader) fetchTrackCreditsPage(
 			return nil, "", fmt.Errorf("read 401 response body: %w", err)
 		}
 
-		if ok, err := httputil.IsTokenExpiredResponse(respBytes); nil != err {
-			logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to check if 401 response is token expired")
-			return nil, "", fmt.Errorf("check if 401 response is token expired: %v", err)
-		} else if ok {
+		expired, expiredErr := httputil.IsTokenExpiredResponse(respBytes)
+		if nil != expiredErr {
+			logger.Error().
+				Err(expiredErr).
+				Bytes("response_body", respBytes).
+				Msg("Failed to check if 401 response is token expired")
+
+			return nil, "", fmt.Errorf("check if 401 response is token expired: %v", expiredErr)
+		}
+
+		if expired {
 			return nil, "", auth.ErrUnauthorized
 		}
 
-		if ok, err := httputil.IsTokenInvalidResponse(respBytes); nil != err {
-			logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to check if 401 response is token invalid")
-			return nil, "", fmt.Errorf("check if 401 response is token invalid: %v", err)
-		} else if ok {
+		invalid, invalidErr := httputil.IsTokenInvalidResponse(respBytes)
+		if nil != invalidErr {
+			logger.Error().
+				Err(invalidErr).
+				Bytes("response_body", respBytes).
+				Msg("Failed to check if 401 response is token invalid")
+
+			return nil, "", fmt.Errorf("check if 401 response is token invalid: %v", invalidErr)
+		}
+
+		if invalid {
 			return nil, "", auth.ErrUnauthorized
 		}
 
@@ -443,10 +552,17 @@ func (d *Downloader) fetchTrackCreditsPage(
 			return nil, "", fmt.Errorf("read 403 response body: %w", err)
 		}
 
-		if ok, err := httputil.IsTooManyErrorResponse(resp, respBytes); nil != err {
-			logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to check if 403 response is too many requests")
-			return nil, "", fmt.Errorf("check if 403 response is too many requests: %v", err)
-		} else if ok {
+		rateLimited, rateLimitedErr := httputil.IsTooManyErrorResponse(resp, respBytes)
+		if nil != rateLimitedErr {
+			logger.Error().
+				Err(rateLimitedErr).
+				Bytes("response_body", respBytes).
+				Msg("Failed to check if 403 response is too many requests")
+
+			return nil, "", fmt.Errorf("check if 403 response is too many requests: %v", rateLimitedErr)
+		}
+
+		if rateLimited {
 			return nil, "", ErrTooManyRequests
 		}
 
@@ -571,7 +687,12 @@ func trackCreditsFromIncluded(included []trackCreditsIncludedItem) types.TrackCr
 			category = categories[item.Relationships.Category.Data.ID]
 		}
 
-		appendTrackCredit(&out, item.Attributes.Role, category, name)
+		appendTrackCredit(
+			&out,
+			item.Attributes.Role,
+			category,
+			name,
+		)
 	}
 
 	return out
@@ -624,7 +745,12 @@ func (d *Downloader) downloadTrackLyrics(
 	reqParams.Add("includeContributors", "true")
 	reqURL.RawQuery = reqParams.Encode()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL.String(), nil)
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodGet,
+		reqURL.String(),
+		nil,
+	)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to create get track lyrics request")
 		return "", fmt.Errorf("create get track lyrics request %s: %w", reqURL.String(), err)
@@ -660,17 +786,31 @@ func (d *Downloader) downloadTrackLyrics(
 			return "", fmt.Errorf("read 401 response body: %w", err)
 		}
 
-		if ok, err := httputil.IsTokenExpiredResponse(respBytes); nil != err {
-			logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to check if 401 response is token expired")
-			return "", fmt.Errorf("check if 401 response is token expired: %v", err)
-		} else if ok {
+		expired, expiredErr := httputil.IsTokenExpiredResponse(respBytes)
+		if nil != expiredErr {
+			logger.Error().
+				Err(expiredErr).
+				Bytes("response_body", respBytes).
+				Msg("Failed to check if 401 response is token expired")
+
+			return "", fmt.Errorf("check if 401 response is token expired: %v", expiredErr)
+		}
+
+		if expired {
 			return "", auth.ErrUnauthorized
 		}
 
-		if ok, err := httputil.IsTokenInvalidResponse(respBytes); nil != err {
-			logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to check if 401 response is token invalid")
-			return "", fmt.Errorf("check if 401 response is token invalid: %v", err)
-		} else if ok {
+		invalid, invalidErr := httputil.IsTokenInvalidResponse(respBytes)
+		if nil != invalidErr {
+			logger.Error().
+				Err(invalidErr).
+				Bytes("response_body", respBytes).
+				Msg("Failed to check if 401 response is token invalid")
+
+			return "", fmt.Errorf("check if 401 response is token invalid: %v", invalidErr)
+		}
+
+		if invalid {
 			return "", auth.ErrUnauthorized
 		}
 
@@ -686,10 +826,17 @@ func (d *Downloader) downloadTrackLyrics(
 			return "", fmt.Errorf("read 403 response body: %w", err)
 		}
 
-		if ok, err := httputil.IsTooManyErrorResponse(resp, respBytes); nil != err {
-			logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to check if 403 response is too many requests")
-			return "", fmt.Errorf("check if 403 response is too many requests: %v", err)
-		} else if ok {
+		rateLimited, rateLimitedErr := httputil.IsTooManyErrorResponse(resp, respBytes)
+		if nil != rateLimitedErr {
+			logger.Error().
+				Err(rateLimitedErr).
+				Bytes("response_body", respBytes).
+				Msg("Failed to check if 403 response is too many requests")
+
+			return "", fmt.Errorf("check if 403 response is too many requests: %v", rateLimitedErr)
+		}
+
+		if rateLimited {
 			return "", ErrTooManyRequests
 		}
 

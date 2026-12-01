@@ -48,7 +48,7 @@ func (u *Uploader) SendUploadedDocument(
 		Silent().
 		Media(ctx, media)
 	if nil != err {
-		if !IsFileReferenceError(err) && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+		if !IsFileReferenceError(err) && !isContextError(err) {
 			logger.Error().
 				Err(err).
 				Int64("telegram_document_id", uploaded.ID).
@@ -232,7 +232,7 @@ func (u *Uploader) fetchUploadedMessage(
 }
 
 func logUnexpected(logger zerolog.Logger, err error, msg string) {
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	if isContextError(err) {
 		return
 	}
 
@@ -240,7 +240,7 @@ func logUnexpected(logger zerolog.Logger, err error, msg string) {
 }
 
 func logMessageLoadError(logger zerolog.Logger, err error, uploaded UploadedDocument) {
-	if IsMessageNotAccessible(err) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	if IsMessageNotAccessible(err) || isContextError(err) {
 		return
 	}
 
@@ -249,6 +249,10 @@ func logMessageLoadError(logger zerolog.Logger, err error, uploaded UploadedDocu
 		Int64("telegram_document_id", uploaded.ID).
 		Int("telegram_message_id", uploaded.MessageID).
 		Msg("Failed to load Telegram message for document refresh")
+}
+
+func isContextError(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 func trackCaption(track TrackUpload, signature string) []message.StyledTextOption {

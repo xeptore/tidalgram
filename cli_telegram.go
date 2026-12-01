@@ -14,7 +14,13 @@ import (
 )
 
 func telegramLogin(ctx context.Context, cmd *cli.Command, logger zerolog.Logger, conf *config.Config) error {
-	if err := telegram.LoginWithTerminal(ctx, logger, conf.Telegram, cmd.Root().Reader, cmd.Root().Writer); nil != err {
+	if err := telegram.LoginWithTerminal(
+		ctx,
+		logger,
+		conf.Telegram,
+		cmd.Root().Reader,
+		cmd.Root().Writer,
+	); nil != err {
 		if errors.Is(err, syscall.ENOTTY) {
 			return fmt.Errorf(
 				"login requires a terminal (use Docker --interactive --tty or Compose stdin_open and tty): %w",

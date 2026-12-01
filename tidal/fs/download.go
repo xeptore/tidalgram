@@ -236,6 +236,7 @@ func SaveTrack[T any](path string, info InfoFile[T], download func() (T, error))
 	if err := info.Write(metadata); err != nil {
 		return fmt.Errorf("write track info: %w", err)
 	}
+
 	return nil
 }
 

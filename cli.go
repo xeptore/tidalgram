@@ -134,6 +134,12 @@ func withConfig(
 
 		logger := log.FromConfigWithWriter(cmd.Root().ErrWriter, conf.Log)
 		logger.Debug().Dict("config", conf.ToDict()).Msg("Config loaded")
-		return action(ctx, cmd, logger, conf)
+
+		return action(
+			ctx,
+			cmd,
+			logger,
+			conf,
+		)
 	}
 }

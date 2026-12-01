@@ -70,14 +70,16 @@ func (p *InputPeer) ReadHistory(ctx context.Context, client *tg.Client) error {
 		if nil != err {
 			return fmt.Errorf("read history: %w", err)
 		}
-	} else {
-		_, err := client.MessagesReadHistory(ctx, &tg.MessagesReadHistoryRequest{
-			Peer:  p.InputPeerClass,
-			MaxID: 0,
-		})
-		if nil != err {
-			return fmt.Errorf("read history: %w", err)
-		}
+
+		return nil
+	}
+
+	_, err := client.MessagesReadHistory(ctx, &tg.MessagesReadHistoryRequest{
+		Peer:  p.InputPeerClass,
+		MaxID: 0,
+	})
+	if nil != err {
+		return fmt.Errorf("read history: %w", err)
 	}
 
 	return nil
@@ -95,7 +97,12 @@ func NewUploader(ctx context.Context, logger zerolog.Logger, conf config.Telegra
 		}
 	}()
 
-	opts, err := newClientOptions(ctx, logger, storage, conf)
+	opts, err := newClientOptions(
+		ctx,
+		logger,
+		storage,
+		conf,
+	)
 	if nil != err {
 		return nil, fmt.Errorf("get client options: %w", err)
 	}
@@ -108,7 +115,12 @@ func NewUploader(ctx context.Context, logger zerolog.Logger, conf config.Telegra
 
 	client := telegram.NewClient(conf.AppID, conf.AppHash, *opts)
 
-	stop, err := connect(ctx, logger, client, waiter)
+	stop, err := connect(
+		ctx,
+		logger,
+		client,
+		waiter,
+	)
 	if nil != err {
 		return nil, fmt.Errorf("connect to telegram: %w", err)
 	}
@@ -119,9 +131,11 @@ func NewUploader(ctx context.Context, logger zerolog.Logger, conf config.Telegra
 		}
 	}()
 
-	if status, err := client.Auth().Status(ctx); nil != err {
+	status, err := client.Auth().Status(ctx)
+	if nil != err {
 		return nil, fmt.Errorf("get auth status: %w", err)
-	} else if !status.Authorized {
+	}
+	if !status.Authorized {
 		return nil, ErrUnauthorized
 	}
 
@@ -146,56 +160,41 @@ func NewUploader(ctx context.Context, logger zerolog.Logger, conf config.Telegra
 
 	tgClient := pool.Default()
 
-	var (
-		peer      InputPeer
-		dialogKey dialogs.DialogKey
-	)
+	var peer InputPeer
 
 	err = query.
 		GetDialogs(tgClient).
 		ForEach(ctx, func(ctx context.Context, elem dialogs.Elem) error {
+			var dialogKey dialogs.DialogKey
 			if err := dialogKey.FromInputPeer(elem.Peer); nil != err {
 				return fmt.Errorf("get dialog key: %v", err)
 			}
 
+			var kind string
 			switch dialogKey.Kind {
 			case dialogs.User:
-				if dialogKey.ID == conf.Upload.Peer.ID && conf.Upload.Peer.Kind == "user" {
-					peer = InputPeer{
-						InputPeerClass: elem.Peer,
-						isChannel:      false,
-					}
-
-					return os.ErrExist
-				}
+				kind = "user"
 			case dialogs.Chat:
-				if dialogKey.ID == conf.Upload.Peer.ID && conf.Upload.Peer.Kind == "chat" {
-					peer = InputPeer{
-						InputPeerClass: elem.Peer,
-						isChannel:      false,
-					}
-
-					return os.ErrExist
-				}
+				kind = "chat"
 			case dialogs.Channel:
-				if dialogKey.ID == conf.Upload.Peer.ID && conf.Upload.Peer.Kind == "channel" {
-					peer = InputPeer{
-						InputPeerClass: elem.Peer,
-						isChannel:      true,
-					}
-
-					return os.ErrExist
-				}
+				kind = "channel"
 			default:
 				panic(fmt.Sprintf("invalid peer kind: %d", dialogKey.Kind))
 			}
 
-			return nil
+			if dialogKey.ID != conf.Upload.Peer.ID || kind != conf.Upload.Peer.Kind {
+				return nil
+			}
+
+			peer = InputPeer{
+				InputPeerClass: elem.Peer,
+				isChannel:      dialogKey.Kind == dialogs.Channel,
+			}
+
+			return os.ErrExist
 		})
-	if nil != err {
-		if !errors.Is(err, os.ErrExist) {
-			return nil, fmt.Errorf("get dialogs: %w", err)
-		}
+	if nil != err && !errors.Is(err, os.ErrExist) {
+		return nil, fmt.Errorf("get dialogs: %w", err)
 	}
 	if peer.InputPeerClass == nil {
 		return nil, ErrPeerNotFound
@@ -213,6 +212,7 @@ func NewUploader(ctx context.Context, logger zerolog.Logger, conf config.Telegra
 	}
 
 	metaCache := newTrackMetaCache()
+
 	return &Uploader{
 		storage: storage,
 		client:  tgClient,
@@ -254,15 +254,41 @@ func (u *Uploader) Upload(
 
 	switch link.Kind {
 	case types.LinkKindTrack:
-		return u.uploadTrack(ctx, logger, dir, link.ID)
+		return u.uploadTrack(
+			ctx,
+			logger,
+			dir,
+			link.ID,
+		)
 	case types.LinkKindAlbum:
-		return u.uploadAlbum(ctx, logger, dir, link.ID, notifyEmptyVolume)
+		return u.uploadAlbum(
+			ctx,
+			logger,
+			dir,
+			link.ID,
+			notifyEmptyVolume,
+		)
 	case types.LinkKindPlaylist:
-		return u.uploadPlaylist(ctx, logger, dir, link.ID)
+		return u.uploadPlaylist(
+			ctx,
+			logger,
+			dir,
+			link.ID,
+		)
 	case types.LinkKindMix:
-		return u.uploadMix(ctx, logger, dir, link.ID)
+		return u.uploadMix(
+			ctx,
+			logger,
+			dir,
+			link.ID,
+		)
 	case types.LinkKindArtistCredits:
-		return u.uploadArtistCredits(ctx, logger, dir, link.ID)
+		return u.uploadArtistCredits(
+			ctx,
+			logger,
+			dir,
+			link.ID,
+		)
 	case types.LinkKindVideo:
 		return errors.New("artist links are not supported")
 	case types.LinkKindArtist:
@@ -315,6 +341,7 @@ func (u *Uploader) uploadAlbum(
 		if err != nil {
 			return nil, fmt.Errorf("upload album cover: %w", err)
 		}
+
 		return cover, nil
 	}
 
@@ -324,6 +351,7 @@ func (u *Uploader) uploadAlbum(
 			if err := notifyEmptyVolume(volume); err != nil {
 				return fmt.Errorf("report empty album volume %d: %w", volume, err)
 			}
+
 			continue
 		}
 		loadTrack := func(id string) (albumTrack, error) {
@@ -341,14 +369,29 @@ func (u *Uploader) uploadAlbum(
 				AlbumTitle:  info.Title,
 				ReleaseDate: info.ReleaseDate,
 			}
-			prepared := storedAlbumTrack(id, track.Path, "", &stored, &progress.Track{Size: size}, nil)
+			prepared := storedAlbumTrack(
+				id,
+				track.Path,
+				"",
+				&stored,
+				&progress.Track{Size: size},
+				nil,
+			)
 			prepared.filename = metadata.UploadFilename()
+
 			return prepared, nil
 		}
-		if err := u.sendTrackBatches(ctx, logger, trackIDs, loadTrack, loadCover); err != nil {
+		if err := u.sendTrackBatches(
+			ctx,
+			logger,
+			trackIDs,
+			loadTrack,
+			loadCover,
+		); err != nil {
 			return fmt.Errorf("send album volume %d: %w", volume, err)
 		}
 	}
+
 	return nil
 }
 
@@ -361,16 +404,35 @@ func (u *Uploader) uploadMix(ctx context.Context, logger zerolog.Logger, dir fs.
 	if err != nil {
 		return fmt.Errorf("read mix info: %w", err)
 	}
-	return u.sendStoredCollection(ctx, logger, "mix", info.TrackIDs, mix.Track)
+
+	return u.sendStoredCollection(
+		ctx,
+		logger,
+		"mix",
+		info.TrackIDs,
+		mix.Track,
+	)
 }
 
-func (u *Uploader) uploadArtistCredits(ctx context.Context, logger zerolog.Logger, dir fs.DownloadsDir, id string) error {
+func (u *Uploader) uploadArtistCredits(
+	ctx context.Context,
+	logger zerolog.Logger,
+	dir fs.DownloadsDir,
+	id string,
+) error {
 	credits := dir.ArtistCredits(id)
 	info, err := credits.InfoFile.Read()
 	if err != nil {
 		return fmt.Errorf("read artist credits info: %w", err)
 	}
-	return u.sendStoredCollection(ctx, logger, "artist credits", info.TrackIDs, credits.Track)
+
+	return u.sendStoredCollection(
+		ctx,
+		logger,
+		"artist credits",
+		info.TrackIDs,
+		credits.Track,
+	)
 }
 
 func (u *Uploader) uploadPlaylist(ctx context.Context, logger zerolog.Logger, dir fs.DownloadsDir, id string) error {
@@ -382,7 +444,14 @@ func (u *Uploader) uploadPlaylist(ctx context.Context, logger zerolog.Logger, di
 	if err != nil {
 		return fmt.Errorf("read playlist info: %w", err)
 	}
-	return u.sendStoredCollection(ctx, logger, "playlist", info.TrackIDs, playlist.Track)
+
+	return u.sendStoredCollection(
+		ctx,
+		logger,
+		"playlist",
+		info.TrackIDs,
+		playlist.Track,
+	)
 }
 
 func (u *Uploader) sendStoredCollection(
@@ -409,10 +478,24 @@ func (u *Uploader) sendStoredCollection(
 		if err != nil {
 			return albumTrack{}, fmt.Errorf("read track info: %w", err)
 		}
-		return storedAlbumTrack(id, track.Path, track.Cover.Path, info,
-			&progress.Track{Size: audioSize}, &progress.Cover{Size: coverSize}), nil
+
+		return storedAlbumTrack(
+			id,
+			track.Path,
+			track.Cover.Path,
+			info,
+			&progress.Track{Size: audioSize},
+			&progress.Cover{Size: coverSize},
+		), nil
 	}
-	return u.sendTrackBatches(ctx, logger, trackIDs, loadTrack, nil)
+
+	return u.sendTrackBatches(
+		ctx,
+		logger,
+		trackIDs,
+		loadTrack,
+		nil,
+	)
 }
 
 func (u *Uploader) sendTrackBatches(
@@ -424,7 +507,7 @@ func (u *Uploader) sendTrackBatches(
 ) error {
 	for ids := range slices.Chunk(trackIDs, mathutil.OptimalAlbumSize(len(trackIDs))) {
 		if err := ctx.Err(); err != nil {
-			return err
+			return err //nolint:wrapcheck // Preserve the context error for callers.
 		}
 		tracks := make([]albumTrack, len(ids))
 		for i, id := range ids {
@@ -450,10 +533,17 @@ func (u *Uploader) sendTrackBatches(
 			monitor = batch
 		}
 
-		if err := u.sendAlbumTracks(ctx, logger, tracks, monitor, loadCover); err != nil {
+		if err := u.sendAlbumTracks(
+			ctx,
+			logger,
+			tracks,
+			monitor,
+			loadCover,
+		); err != nil {
 			return err
 		}
 	}
+
 	return nil
 }
 
@@ -468,6 +558,7 @@ func uploadFileSize(path string) (int64, error) {
 	if stat.Size() == 0 {
 		return 0, fmt.Errorf("upload file %q is empty", path)
 	}
+
 	return stat.Size(), nil
 }
 
@@ -489,9 +580,13 @@ func (u *Uploader) cancelTyping(ctx context.Context) {
 		Peer:   u.peer,
 		Action: &tg.SendMessageCancelAction{},
 	}
-	if ok, err := u.client.MessagesSetTyping(ctx, req); nil != err {
+	ok, err := u.client.MessagesSetTyping(ctx, req)
+	if nil != err {
 		u.logger.Error().Err(err).Msg("Failed to cancel typing action")
-	} else if !ok {
+
+		return
+	}
+	if !ok {
 		u.logger.Error().Msg("Failed to cancel typing action: not ok")
 	}
 }
@@ -510,9 +605,11 @@ func (u *Uploader) sendTyping(ctx context.Context, logger zerolog.Logger, mon pr
 			Progress: percent,
 		},
 	}
-	if ok, err := u.client.MessagesSetTyping(ctx, req); nil != err {
+	ok, err := u.client.MessagesSetTyping(ctx, req)
+	if nil != err {
 		return fmt.Errorf("send typing action: %w", err)
-	} else if !ok {
+	}
+	if !ok {
 		return errors.New("send typing action: not ok")
 	}
 
@@ -522,7 +619,12 @@ func (u *Uploader) sendTyping(ctx context.Context, logger zerolog.Logger, mon pr
 func (u *Uploader) startTyping(ctx context.Context, mon progress.Monitor, logger zerolog.Logger) func() {
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
-	go u.keepTyping(ctx, mon, done, logger)
+	go u.keepTyping(
+		ctx,
+		mon,
+		done,
+		logger,
+	)
 
 	return func() {
 		cancel()

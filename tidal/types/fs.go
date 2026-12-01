@@ -38,10 +38,21 @@ func (t Track) UploadTitle() string {
 func (t Track) UploadFilename() string {
 	artistName := JoinArtists(t.Artists)
 	if nil != t.Version {
-		return fmt.Sprintf("%s - %s (%s).%s", artistName, t.Title, *t.Version, t.Ext)
+		return fmt.Sprintf(
+			"%s - %s (%s).%s",
+			artistName,
+			t.Title,
+			*t.Version,
+			t.Ext,
+		)
 	}
 
-	return fmt.Sprintf("%s - %s.%s", artistName, t.Title, t.Ext)
+	return fmt.Sprintf(
+		"%s - %s.%s",
+		artistName,
+		t.Title,
+		t.Ext,
+	)
 }
 
 type StoredTrack struct {
@@ -67,10 +78,23 @@ func (t StoredAlbumTrack) UploadTitle() string {
 func (t StoredAlbumTrack) UploadFilename() string {
 	artistName := JoinArtists(t.Artists)
 	if nil != t.Version {
-		return fmt.Sprintf("%d. %s - %s (%s).%s", t.TrackNumber, artistName, t.Title, *t.Version, t.Ext)
+		return fmt.Sprintf(
+			"%d. %s - %s (%s).%s",
+			t.TrackNumber,
+			artistName,
+			t.Title,
+			*t.Version,
+			t.Ext,
+		)
 	}
 
-	return fmt.Sprintf("%d. %s - %s.%s", t.TrackNumber, artistName, t.Title, t.Ext)
+	return fmt.Sprintf(
+		"%d. %s - %s.%s",
+		t.TrackNumber,
+		artistName,
+		t.Title,
+		t.Ext,
+	)
 }
 
 type StoredPlaylist struct {

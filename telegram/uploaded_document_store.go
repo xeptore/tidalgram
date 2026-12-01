@@ -125,7 +125,7 @@ func uploadedTrackBucket(tx *bbolt.Tx, trackID string) *bbolt.Bucket {
 }
 
 func deleteOtherDigests(bucket *bbolt.Bucket, keep []byte) error {
-	var stale [][]byte
+	stale := [][]byte{}
 	err := bucket.ForEach(func(key []byte, _ []byte) error {
 		if bytes.Equal(key, keep) {
 			return nil

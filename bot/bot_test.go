@@ -248,7 +248,13 @@ func TestIsTidalURL(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			result := bot.IsTidalURL(tt.url)
-			assert.Equal(t, tt.expected, result, "URL: %s", tt.url)
+			assert.Equal(
+				t,
+				tt.expected,
+				result,
+				"URL: %s",
+				tt.url,
+			)
 		})
 	}
 }

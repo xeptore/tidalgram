@@ -20,7 +20,13 @@ import (
 func (d *Downloader) artistCredits(ctx context.Context, logger zerolog.Logger, id string) error {
 	creds := d.auth.Credentials()
 
-	tracks, err := d.getArtistCreditsTracks(ctx, logger, creds.Token, creds.CountryCode, id)
+	tracks, err := d.getArtistCreditsTracks(
+		ctx,
+		logger,
+		creds.Token,
+		creds.CountryCode,
+		id,
+	)
 	if nil != err {
 		return fmt.Errorf("get artist credits tracks: %w", err)
 	}
@@ -52,11 +58,19 @@ func (d *Downloader) artistCredits(ctx context.Context, logger zerolog.Logger, i
 
 			trackFs := creditsFs.Track(track.ID)
 
-			if exists, err := trackFs.Cover.AlreadyDownloaded(); nil != err {
-				logger.Error().Err(err).Msg("Failed to check if track cover exists")
-				return fmt.Errorf("check if track cover exists: %v", err)
-			} else if !exists {
-				coverBytes, err := d.getCover(wgctx, logger, creds.Token, track.CoverID)
+			exists, statErr := trackFs.Cover.AlreadyDownloaded()
+			if nil != statErr {
+				logger.Error().Err(statErr).Msg("Failed to check if track cover exists")
+				return fmt.Errorf("check if track cover exists: %v", statErr)
+			}
+
+			if !exists {
+				coverBytes, err := d.getCover(
+					wgctx,
+					logger,
+					creds.Token,
+					track.CoverID,
+				)
 				if nil != err {
 					return fmt.Errorf("get track cover: %w", err)
 				}
@@ -68,22 +82,45 @@ func (d *Downloader) artistCredits(ctx context.Context, logger zerolog.Logger, i
 			}
 
 			return fs.SaveTrack(trackFs.Path, trackFs.InfoFile, func() (types.StoredTrack, error) {
-				ext, quality, err := d.downloadTrack(wgctx, logger, creds.Token, track.ID, trackFs.Path)
+				ext, quality, err := d.downloadTrack(
+					wgctx,
+					logger,
+					creds.Token,
+					track.ID,
+					trackFs.Path,
+				)
 				if nil != err {
 					return types.StoredTrack{}, fmt.Errorf("download track: %w", err)
 				}
 
-				trackCredits, err := d.getTrackCredits(wgctx, logger, creds.Token, track.ID)
+				trackCredits, err := d.getTrackCredits(
+					wgctx,
+					logger,
+					creds.Token,
+					track.ID,
+				)
 				if nil != err {
 					return types.StoredTrack{}, fmt.Errorf("get track credits: %w", err)
 				}
 
-				trackLyrics, err := d.downloadTrackLyrics(wgctx, logger, creds.Token, creds.CountryCode, track.ID)
+				trackLyrics, err := d.downloadTrackLyrics(
+					wgctx,
+					logger,
+					creds.Token,
+					creds.CountryCode,
+					track.ID,
+				)
 				if nil != err {
 					return types.StoredTrack{}, fmt.Errorf("download track lyrics: %w", err)
 				}
 
-				album, err := d.getAlbumMeta(wgctx, logger, creds.Token, creds.CountryCode, track.AlbumID)
+				album, err := d.getAlbumMeta(
+					wgctx,
+					logger,
+					creds.Token,
+					creds.CountryCode,
+					track.AlbumID,
+				)
 				if nil != err {
 					return types.StoredTrack{}, fmt.Errorf("get album meta: %w", err)
 				}
@@ -107,7 +144,12 @@ func (d *Downloader) artistCredits(ctx context.Context, logger zerolog.Logger, i
 					Lyrics:       trackLyrics,
 					Ext:          ext,
 				}
-				if err := embedTrackAttributes(wgctx, logger, trackFs.Path, attrs); nil != err {
+				if err := embedTrackAttributes(
+					wgctx,
+					logger,
+					trackFs.Path,
+					attrs,
+				); nil != err {
 					return types.StoredTrack{}, fmt.Errorf("embed track attributes: %w", err)
 				}
 
@@ -155,7 +197,13 @@ func (d *Downloader) getArtistCreditsTracks(
 ) ([]ListTrackMeta, error) {
 	var tracks []ListTrackMeta
 
-	pagePath, err := d.getArtistCreditsPagePath(ctx, logger, accessToken, countryCode, id)
+	pagePath, err := d.getArtistCreditsPagePath(
+		ctx,
+		logger,
+		accessToken,
+		countryCode,
+		id,
+	)
 	if nil != err {
 		return nil, fmt.Errorf("get artist credits page path: %w", err)
 	}
@@ -164,7 +212,15 @@ func (d *Downloader) getArtistCreditsTracks(
 	}
 
 	for i := 0; ; i++ {
-		pageTracks, rem, err := d.artistCreditsTracksPage(ctx, logger, accessToken, countryCode, pagePath, id, i)
+		pageTracks, rem, err := d.artistCreditsTracksPage(
+			ctx,
+			logger,
+			accessToken,
+			countryCode,
+			pagePath,
+			id,
+			i,
+		)
 		if nil != err {
 			return nil, fmt.Errorf("get artist credits tracks page: %w", err)
 		}
@@ -198,7 +254,12 @@ func (d *Downloader) getArtistCreditsPagePath(
 	}
 	reqURL.RawQuery = queryParams.Encode()
 
-	respBytes, err := d.httpGet(ctx, logger, accessToken, reqURL.String())
+	respBytes, err := d.httpGet(
+		ctx,
+		logger,
+		accessToken,
+		reqURL.String(),
+	)
 	if nil != err {
 		return "", fmt.Errorf("get artist credits page: %w", err)
 	}
@@ -268,7 +329,12 @@ func (d *Downloader) artistCreditsTracksPage(
 	}
 	artistCreditsURL.RawQuery = queryParams.Encode()
 
-	respBytes, err := d.httpGet(ctx, logger, accessToken, artistCreditsURL.String())
+	respBytes, err := d.httpGet(
+		ctx,
+		logger,
+		accessToken,
+		artistCreditsURL.String(),
+	)
 	if nil != err {
 		return nil, 0, fmt.Errorf("get artist credits tracks page: %w", err)
 	}

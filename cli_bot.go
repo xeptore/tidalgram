@@ -15,7 +15,12 @@ import (
 )
 
 func botRun(ctx context.Context, _ *cli.Command, logger zerolog.Logger, conf *config.Config) error {
-	td, err := tidal.NewClient(logger, conf.Bot.CredsDir, conf.Bot.DownloadsDir, conf.Tidal)
+	td, err := tidal.NewClient(
+		logger,
+		conf.Bot.CredsDir,
+		conf.Bot.DownloadsDir,
+		conf.Tidal,
+	)
 	if nil != err {
 		return fmt.Errorf("create tidal client: %w", err)
 	}
@@ -30,13 +35,17 @@ func botRun(ctx context.Context, _ *cli.Command, logger zerolog.Logger, conf *co
 
 	up, err := telegram.NewUploader(ctx, logger, conf.Telegram)
 	if nil != err {
-		if errors.Is(err, telegram.ErrUnauthorized) {
+		switch {
+		case errors.Is(err, telegram.ErrUnauthorized):
 			return fmt.Errorf("run tidalgram telegram login before starting the bot: %w", err)
-		}
-
-		if errors.Is(err, telegram.ErrPeerNotFound) {
+		case errors.Is(err, telegram.ErrPeerNotFound):
 			peer := conf.Telegram.Upload.Peer
-			return fmt.Errorf("cannot access Telegram %s %d, check the uploader account's access: %w", peer.Kind, peer.ID, err)
+			return fmt.Errorf(
+				"cannot access Telegram %s %d, check the uploader account's access: %w",
+				peer.Kind,
+				peer.ID,
+				err,
+			)
 		}
 
 		return fmt.Errorf("create telegram uploader: %w", err)
@@ -50,7 +59,14 @@ func botRun(ctx context.Context, _ *cli.Command, logger zerolog.Logger, conf *co
 
 	worker := new(bot.Worker)
 
-	b.RegisterHandlers(ctx, logger, conf.Bot, td, up, worker)
+	b.RegisterHandlers(
+		ctx,
+		logger,
+		conf.Bot,
+		td,
+		up,
+		worker,
+	)
 
 	logger.Debug().Msg("Starting Tidalgram bot")
 	if err := b.Start(ctx); nil != err {

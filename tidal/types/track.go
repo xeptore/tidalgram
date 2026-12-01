@@ -95,11 +95,18 @@ func InferTrackExt(mimeType, codec string) (string, error) {
 
 func FormatTrackQuality(codec string, bitDepth, sampleRate *int) string {
 	name := codecDisplayName(codec)
-	if nil == bitDepth || nil == sampleRate || *bitDepth == 0 || *sampleRate == 0 {
+	hasBitDepth := nil != bitDepth && *bitDepth != 0
+	hasSampleRate := nil != sampleRate && *sampleRate != 0
+	if !hasBitDepth || !hasSampleRate {
 		return name
 	}
 
-	return fmt.Sprintf("%s | %dBit - %s", name, *bitDepth, formatSampleRate(*sampleRate))
+	return fmt.Sprintf(
+		"%s | %dBit - %s",
+		name,
+		*bitDepth,
+		formatSampleRate(*sampleRate),
+	)
 }
 
 func codecDisplayName(codec string) string {

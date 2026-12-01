@@ -2,31 +2,26 @@ package mathutil
 
 func MakeAlbumShape[T, K any](in [][]T) [][]K {
 	if in == nil {
+		// Preserve the distinction between nil and empty input.
 		return nil
 	}
 
-	total := 0
+	var total int
 	for _, row := range in {
-		l := len(row)
-		if l < 0 {
-			panic("negative length")
-		}
-		nt := total + l
-		if nt < total { // overflow wrap
+		next := total + len(row)
+		if next < total {
 			panic("length overflow")
 		}
-		total = nt
+		total = next
 	}
 
-	var (
-		out  = make([][]K, len(in))
-		data = make([]K, total)
-		off  int
-	)
+	out := make([][]K, len(in))
+	data := make([]K, total)
+	var offset int
 	for i, row := range in {
-		l := len(row)
-		out[i] = data[off : off+l : off+l]
-		off += l
+		end := offset + len(row)
+		out[i] = data[offset:end:end]
+		offset = end
 	}
 
 	return out

@@ -42,7 +42,8 @@ func connect(
 	stopFunc := func() error {
 		cancel()
 		<-runDone
-		return runErr
+
+		return runErr //nolint:wrapcheck // Return the connection error as received on shutdown.
 	}
 
 	select {

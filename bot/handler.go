@@ -80,14 +80,18 @@ func NewTidalURLHandler(
 		}
 		chatID := u.EffectiveMessage.Chat.Id
 
-		ctx, release, ok := worker.TryAcquireJob(ctx)
-		if !ok {
-			msg := "🈵 Another download is in progress. Try again later."
-			if _, err := b.SendMessage(chatID, msg, sendOpt); nil != err {
+		send := func(msg string) error {
+			if _, err := b.SendMessage(chatID, msg, sendOpt); err != nil {
 				return fmt.Errorf("send message: %w", err)
 			}
 
 			return nil
+		}
+
+		ctx, release, ok := worker.TryAcquireJob(ctx)
+		if !ok {
+			msg := "🈵 Another download is in progress. Try again later."
+			return send(msg)
 		}
 		defer release()
 
@@ -105,8 +109,8 @@ func NewTidalURLHandler(
 			),
 			"\n",
 		)
-		if _, err := b.SendMessage(chatID, msg, sendOpt); nil != err {
-			return fmt.Errorf("send message: %w", err)
+		if err := send(msg); err != nil {
+			return err
 		}
 
 		for i, link := range links {
@@ -117,84 +121,29 @@ func NewTidalURLHandler(
 			}
 			timer.Stop()
 			if ctx.Err() != nil {
-				msg := "♿️ Bot is shutting down. Download was not completed. Try again after bot restart."
-				if errors.Is(context.Cause(ctx), ErrJobCanceled) {
-					msg = "⏹️ Download was canceled."
-				}
-				if _, err := b.SendMessage(chatID, msg, sendOpt); err != nil {
-					return fmt.Errorf("send message: %w", err)
-				}
-				return nil
+				return send(downloadCanceledMessage(ctx))
 			}
 
 			msg := "🚧 Downloading " + link.Kind.String() + " `" + link.ID + "`..."
-			if _, err := b.SendMessage(chatID, msg, sendOpt); nil != err {
-				return fmt.Errorf("send message: %w", err)
+			if err := send(msg); err != nil {
+				return err
 			}
 
 			logger.Debug().Str("link_id", link.ID).Str("link_kind", link.Kind.String()).Msg("Parsed link")
-			if err := td.TryDownloadLink(ctx, logger, link); nil != err {
-				if errors.Is(err, context.DeadlineExceeded) {
-					msg := "⌛️ Download request timed out. You might need to increase the timeout."
-					if _, err := b.SendMessage(chatID, msg, sendOpt); nil != err {
-						return fmt.Errorf("send message: %w", err)
-					}
-
-					return nil
-				}
-
-				if errors.Is(err, context.Canceled) {
-					if cause := context.Cause(ctx); errors.Is(cause, ErrJobCanceled) {
-						msg := "⏹️ Download was canceled."
-						if _, err := b.SendMessage(chatID, msg, sendOpt); nil != err {
-							return fmt.Errorf("send message: %w", err)
-						}
-
-						return nil
-					}
-
-					msg := "♿️ Bot is shutting down. Download was not completed. Try again after bot restart."
-					if _, err := b.SendMessage(chatID, msg, sendOpt); nil != err {
-						return fmt.Errorf("send message: %w", err)
-					}
-
-					return nil
-				}
-
-				if errors.Is(err, tidal.ErrLoginRequired) {
-					msg := "🔑 Tidal login required. Use /" + tidalLoginCommand + " command to authorize the bot."
-					if _, err := b.SendMessage(chatID, msg, sendOpt); nil != err {
-						return fmt.Errorf("send message: %w", err)
-					}
-
-					return nil
-				}
-
-				if errors.Is(err, tidal.ErrTokenRefreshed) {
-					msg := "🔄 Tidal login token just got refreshed. Retry in a few seconds."
-					if _, err := b.SendMessage(chatID, msg, sendOpt); nil != err {
-						return fmt.Errorf("send message: %w", err)
-					}
-
-					return nil
-				}
-
-				if errors.Is(err, tidal.ErrUnsupportedArtistLinkKind) {
-					msg := "🈲 Artist links are not supported yet."
-					if _, err := b.SendMessage(chatID, msg, sendOpt); nil != err {
-						return fmt.Errorf("send message: %w", err)
-					}
-
-					return nil
-				}
-
-				if errors.Is(err, tidal.ErrUnsupportedVideoLinkKind) {
-					msg := "🈲 Video links are not supported yet."
-					if _, err := b.SendMessage(chatID, msg, sendOpt); nil != err {
-						return fmt.Errorf("send message: %w", err)
-					}
-
-					return nil
+			if err := td.TryDownloadLink(ctx, logger, link); err != nil {
+				switch {
+				case errors.Is(err, context.DeadlineExceeded):
+					return send("⌛️ Download request timed out. You might need to increase the timeout.")
+				case errors.Is(err, context.Canceled):
+					return send(downloadCanceledMessage(ctx))
+				case errors.Is(err, tidal.ErrLoginRequired):
+					return send("🔑 Tidal login required. Use /" + tidalLoginCommand + " command to authorize the bot.")
+				case errors.Is(err, tidal.ErrTokenRefreshed):
+					return send("🔄 Tidal login token just got refreshed. Retry in a few seconds.")
+				case errors.Is(err, tidal.ErrUnsupportedArtistLinkKind):
+					return send("🈲 Artist links are not supported yet.")
+				case errors.Is(err, tidal.ErrUnsupportedVideoLinkKind):
+					return send("🈲 Video links are not supported yet.")
 				}
 
 				msg := strings.Join(
@@ -207,8 +156,8 @@ func NewTidalURLHandler(
 					},
 					"\n",
 				)
-				if _, err := b.SendMessage(chatID, msg, sendOpt); nil != err {
-					return fmt.Errorf("send message: %w", err)
+				if err := send(msg); err != nil {
+					return err
 				}
 
 				logger.Error().Err(err).Msg("failed to download link")
@@ -217,40 +166,30 @@ func NewTidalURLHandler(
 			}
 
 			msg = "📤 Tidal " + link.Kind.String() + " `" + link.ID + "` downloaded. Uploading to Telegram..."
-			if _, err := b.SendMessage(chatID, msg, sendOpt); nil != err {
-				return fmt.Errorf("send message: %w", err)
+			if err := send(msg); err != nil {
+				return err
 			}
 
 			notifyEmptyVolume := func(volume int) error {
 				_, err := b.SendMessage(chatID, fmt.Sprintf("No stream-ready tracks for volume %d.", volume), sendOpt)
-				return err
+				return err //nolint:wrapcheck // Forward the send error through the upload callback.
 			}
-			if err := up.Upload(ctx, logger, td.DownloadsDirFs, link, notifyEmptyVolume); nil != err {
-				if errors.Is(err, context.DeadlineExceeded) {
-					msg := "⌛️ Upload request timed out. You might need to increase the timeout."
-					if _, err := b.SendMessage(chatID, msg, sendOpt); nil != err {
-						return fmt.Errorf("send message: %w", err)
+			if err := up.Upload(
+				ctx,
+				logger,
+				td.DownloadsDirFs,
+				link,
+				notifyEmptyVolume,
+			); err != nil {
+				switch {
+				case errors.Is(err, context.DeadlineExceeded):
+					return send("⌛️ Upload request timed out. You might need to increase the timeout.")
+				case errors.Is(err, context.Canceled):
+					if errors.Is(context.Cause(ctx), ErrJobCanceled) {
+						return send("⏹️ Upload was canceled.")
 					}
 
-					return nil
-				}
-
-				if errors.Is(err, context.Canceled) {
-					if cause := context.Cause(ctx); errors.Is(cause, ErrJobCanceled) {
-						msg := "⏹️ Upload was canceled."
-						if _, err := b.SendMessage(chatID, msg, sendOpt); nil != err {
-							return fmt.Errorf("send message: %w", err)
-						}
-
-						return nil
-					}
-
-					msg := "♿️ Bot is shutting down. Upload was not completed. Try again after bot restart."
-					if _, err := b.SendMessage(chatID, msg, sendOpt); nil != err {
-						return fmt.Errorf("send message: %w", err)
-					}
-
-					return nil
+					return send("♿️ Bot is shutting down. Upload was not completed. Try again after bot restart.")
 				}
 
 				msg := strings.Join(
@@ -263,8 +202,8 @@ func NewTidalURLHandler(
 					},
 					"\n",
 				)
-				if _, err := b.SendMessage(chatID, msg, sendOpt); nil != err {
-					return fmt.Errorf("send message: %w", err)
+				if err := send(msg); err != nil {
+					return err
 				}
 
 				logger.Error().Err(err).Msg("failed to upload to Telegram")
@@ -273,18 +212,21 @@ func NewTidalURLHandler(
 			}
 
 			msg = "✅ Tidal " + link.Kind.String() + " `" + link.ID + "` was successfully uploaded."
-			if _, err := b.SendMessage(chatID, msg, sendOpt); nil != err {
-				return fmt.Errorf("send message: %w", err)
+			if err := send(msg); err != nil {
+				return err
 			}
 		}
 
-		msg = "✅ Tidal links were successfully uploaded."
-		if _, err := b.SendMessage(chatID, msg, sendOpt); nil != err {
-			return fmt.Errorf("send message: %w", err)
-		}
-
-		return nil
+		return send("✅ Tidal links were successfully uploaded.")
 	}
+}
+
+func downloadCanceledMessage(ctx context.Context) string {
+	if errors.Is(context.Cause(ctx), ErrJobCanceled) {
+		return "⏹️ Download was canceled."
+	}
+
+	return "♿️ Bot is shutting down. Download was not completed. Try again after bot restart."
 }
 
 func NewHelloCommandHandler(ctx context.Context, papaID int64, mamaID int64) handlers.Response {
@@ -298,23 +240,15 @@ func NewHelloCommandHandler(ctx context.Context, papaID int64, mamaID int64) han
 		senderID := u.EffectiveSender.Id()
 		chatID := u.EffectiveMessage.Chat.Id
 
-		if senderID == papaID {
-			if _, err := b.SendMessage(chatID, "Hello, papa! 👋🏻", sendOpt); nil != err {
-				return fmt.Errorf("send message: %w", err)
-			}
-
-			return nil
+		msg := "Hello! 👋🏻"
+		switch senderID {
+		case papaID:
+			msg = "Hello, papa! 👋🏻"
+		case mamaID:
+			msg = "Hello, mama! 👋🏻"
 		}
 
-		if senderID == mamaID {
-			if _, err := b.SendMessage(chatID, "Hello, mama! 👋🏻", sendOpt); nil != err {
-				return fmt.Errorf("send message: %w", err)
-			}
-
-			return nil
-		}
-
-		if _, err := b.SendMessage(chatID, "Hello! 👋🏻", sendOpt); nil != err {
+		if _, err := b.SendMessage(chatID, msg, sendOpt); err != nil {
 			return fmt.Errorf("send message: %w", err)
 		}
 
