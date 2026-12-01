@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -151,7 +152,7 @@ func (d *Downloader) track(ctx context.Context, logger zerolog.Logger, id string
 			trackFs.Path,
 			attrs,
 		); nil != err {
-			return types.StoredTrack{}, fmt.Errorf("embed track attributes: %v", err)
+			return types.StoredTrack{}, fmt.Errorf("embed track attributes: %w", err)
 		}
 
 		return types.StoredTrack{
@@ -208,7 +209,7 @@ func (d *Downloader) getTrackMeta(
 	defer func() {
 		if closeErr := resp.Body.Close(); nil != closeErr {
 			logger.Error().Err(closeErr).Msg("Failed to close get track info response body")
-			err = fmt.Errorf("close get track info response body: %v", closeErr)
+			err = errors.Join(err, fmt.Errorf("close get track info response body: %w", closeErr))
 		}
 	}()
 
@@ -1022,7 +1023,20 @@ func embedTrackAttributes(
 		metaArgs = append(metaArgs, "-metadata", tag)
 	}
 
-	trackFilenameExt := trackFilePath + "." + attrs.Ext
+	if err := ctx.Err(); nil != err {
+		return fmt.Errorf("start ffmpeg: %w", err)
+	}
+
+	outputDir, err := os.MkdirTemp(filepath.Dir(trackFilePath), ".tidal-tag-*")
+	if nil != err {
+		return fmt.Errorf("create ffmpeg output directory: %w", err)
+	}
+	defer func() {
+		if removeErr := os.RemoveAll(outputDir); nil != removeErr {
+			err = errors.Join(err, fmt.Errorf("remove ffmpeg output directory: %w", removeErr))
+		}
+	}()
+	trackFilenameExt := filepath.Join(outputDir, "track."+attrs.Ext)
 
 	args := make([]string, 0, 10+len(metaTags)+1)
 	args = append(
@@ -1076,7 +1090,11 @@ func embedTrackAttributes(
 	cmd.Stdout = &stdOut
 	cmd.Stderr = &stdErr
 
-	if err := cmd.Run(); nil != err {
+	runErr := cmd.Run()
+	if err := ctx.Err(); nil != err {
+		return fmt.Errorf("embed track attributes canceled: %w", err)
+	}
+	if err := runErr; nil != err {
 		if errors.Is(err, exec.ErrNotFound) {
 			logger.Error().Err(err).Msg("ffmpeg not found")
 			return fmt.Errorf("ffmpeg not found: %v", err)

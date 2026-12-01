@@ -29,6 +29,7 @@ var ErrChatNotFound = errors.New("chat not found")
 const (
 	LongPollTimeout        = 30
 	LongPollRequestTimeout = 40 * time.Second
+	botNotificationTimeout = 10 * time.Second
 )
 
 type Bot struct {
@@ -62,19 +63,17 @@ func (a *Account) ToDict() *zerolog.Event {
 }
 
 func New(ctx context.Context, logger zerolog.Logger, conf config.Bot) (*Bot, error) {
-	b, err := gotgbot.NewBot(conf.Token, &gotgbot.BotOpts{ //nolint:exhaustruct_v5
-		BotClient: &gotgbot.BaseBotClient{
-			Client:             NewHTTPClient(http.ProxyURL(conf.Proxy.URL())),
-			UseTestEnvironment: false,
-			DefaultRequestOpts: &gotgbot.RequestOpts{
-				Timeout:        10 * time.Minute,
-				APIURL:         conf.APIURL,
-				OverrideParams: nil,
-			},
+	b, err := newAuthenticatedBot(ctx, conf.Token, &gotgbot.BaseBotClient{
+		Client:             NewHTTPClient(http.ProxyURL(conf.Proxy.URL())),
+		UseTestEnvironment: false,
+		DefaultRequestOpts: &gotgbot.RequestOpts{
+			Timeout:        10 * time.Minute,
+			APIURL:         conf.APIURL,
+			OverrideParams: nil,
 		},
 	})
 	if nil != err {
-		return nil, fmt.Errorf("create bot: %v", err)
+		return nil, fmt.Errorf("create bot: %w", err)
 	}
 
 	dispatcher := ext.NewDispatcher(&ext.DispatcherOpts{ //nolint:exhaustruct_v5
@@ -149,7 +148,7 @@ func NewHTTPClient(proxy func(*http.Request) (*url.URL, error)) http.Client {
 
 func (b *Bot) Start(ctx context.Context) error {
 	pollOpts := ext.PollingOpts{
-		DropPendingUpdates: true,
+		DropPendingUpdates: false,
 		GetUpdatesOpts: &gotgbot.GetUpdatesOpts{ //nolint:exhaustruct_v5
 			Timeout: LongPollTimeout,
 			RequestOpts: &gotgbot.RequestOpts{ //nolint:exhaustruct_v5
@@ -157,7 +156,7 @@ func (b *Bot) Start(ctx context.Context) error {
 			},
 			AllowedUpdates: []string{"message"},
 		},
-		EnableWebhookDeletion: true,
+		EnableWebhookDeletion: false,
 	}
 
 	sendOpts := &gotgbot.SendMessageOpts{ //nolint:exhaustruct_v5
@@ -224,6 +223,15 @@ func (b *Bot) Start(ctx context.Context) error {
 		return fmt.Errorf("set bot commands: %w", err)
 	}
 
+	// The updater owns polling cancellation. Perform its startup request with the caller's context.
+	webhookOpts := &gotgbot.DeleteWebhookOpts{DropPendingUpdates: true} //nolint:exhaustruct_v5
+	if _, err := b.bot.DeleteWebhookWithContext(ctx, webhookOpts); nil != err {
+		return fmt.Errorf("delete webhook before polling: %w", err)
+	}
+	if err := ctx.Err(); nil != err {
+		return fmt.Errorf("start polling: %w", err)
+	}
+
 	if err := b.updater.StartPolling(b.bot, &pollOpts); nil != err {
 		return fmt.Errorf("start polling: %v", err)
 	}
@@ -231,21 +239,24 @@ func (b *Bot) Start(ctx context.Context) error {
 	return nil
 }
 
-func (b *Bot) Stop() error {
+func (b *Bot) Stop(ctx context.Context) error {
 	if err := b.updater.Stop(); nil != err {
 		return fmt.Errorf("bot stop updater: %v", err)
 	}
 
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), botNotificationTimeout)
+	defer cancel()
+
 	sendOpts := &gotgbot.SendMessageOpts{ //nolint:exhaustruct_v5
 		ParseMode: gotgbot.ParseModeMarkdown,
 	}
-	if _, err := b.bot.SendMessage(b.papaChatID, "I'm going offline, papa 💤", sendOpts); nil != err {
-		return fmt.Errorf("send message: %v", err)
+	if _, err := b.bot.SendMessageWithContext(ctx, b.papaChatID, "I'm going offline, papa 💤", sendOpts); nil != err {
+		return fmt.Errorf("send message: %w", err)
 	}
 
 	if b.mamaChatID != 0 {
-		if _, err := b.bot.SendMessage(b.mamaChatID, "I'm going offline, mama 💤", sendOpts); nil != err {
-			return fmt.Errorf("send message: %v", err)
+		if _, err := b.bot.SendMessageWithContext(ctx, b.mamaChatID, "I'm going offline, mama 💤", sendOpts); nil != err {
+			return fmt.Errorf("send message: %w", err)
 		}
 	}
 
@@ -258,19 +269,30 @@ type APIBot struct {
 }
 
 func NewAPI(ctx context.Context, logger zerolog.Logger, conf config.Bot) (*APIBot, error) {
-	b, err := gotgbot.NewBot(conf.Token, &gotgbot.BotOpts{ //nolint:exhaustruct_v5
-		BotClient: &gotgbot.BaseBotClient{ //nolint:exhaustruct_v5
-			Client: NewHTTPClient(http.ProxyURL(conf.Proxy.URL())),
-		},
+	b, err := newAuthenticatedBot(ctx, conf.Token, &gotgbot.BaseBotClient{ //nolint:exhaustruct_v5
+		Client: NewHTTPClient(http.ProxyURL(conf.Proxy.URL())),
 	})
 	if nil != err {
-		return nil, fmt.Errorf("create bot: %v", err)
+		return nil, fmt.Errorf("create bot: %w", err)
 	}
 
 	return &APIBot{
 		bot:     b,
 		Account: fillAccount(b),
 	}, nil
+}
+
+func newAuthenticatedBot(ctx context.Context, token string, client gotgbot.BotClient) (*gotgbot.Bot, error) {
+	b := &gotgbot.Bot{Token: token, BotClient: client} //nolint:exhaustruct_v5 // GetMe fills in the user.
+	user, err := b.GetMeWithContext(ctx, &gotgbot.GetMeOpts{
+		RequestOpts: &gotgbot.RequestOpts{Timeout: 10 * time.Second}, //nolint:exhaustruct_v5
+	})
+	if nil != err {
+		return nil, fmt.Errorf("check bot token: %w", err)
+	}
+	b.User = *user
+
+	return b, nil
 }
 
 // Logout logs out from the cloud Bot API server before launching the bot locally.

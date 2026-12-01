@@ -80,18 +80,18 @@ func NewTidalURLHandler(
 		}
 		chatID := u.EffectiveMessage.Chat.Id
 
-		send := func(msg string) error {
-			if _, err := b.SendMessage(chatID, msg, sendOpt); err != nil {
+		send := func(ctx context.Context, msg string) error {
+			if _, err := b.SendMessageWithContext(ctx, chatID, msg, sendOpt); err != nil {
 				return fmt.Errorf("send message: %w", err)
 			}
 
 			return nil
 		}
 
-		ctx, release, ok := worker.TryAcquireJob(ctx)
+		jobCtx, release, ok := worker.TryAcquireJob(ctx)
 		if !ok {
 			msg := "🈵 Another download is in progress. Try again later."
-			return send(msg)
+			return send(ctx, msg)
 		}
 		defer release()
 
@@ -109,41 +109,41 @@ func NewTidalURLHandler(
 			),
 			"\n",
 		)
-		if err := send(msg); err != nil {
+		if err := send(jobCtx, msg); err != nil {
 			return err
 		}
 
 		for i, link := range links {
 			timer := time.NewTimer(time.Duration(i) * time.Second)
 			select {
-			case <-ctx.Done():
+			case <-jobCtx.Done():
 			case <-timer.C:
 			}
 			timer.Stop()
-			if ctx.Err() != nil {
-				return send(downloadCanceledMessage(ctx))
+			if jobCtx.Err() != nil {
+				return sendCancellationNotice(jobCtx, send, downloadCanceledMessage(jobCtx))
 			}
 
 			msg := "🚧 Downloading " + link.Kind.String() + " `" + link.ID + "`..."
-			if err := send(msg); err != nil {
+			if err := send(jobCtx, msg); err != nil {
 				return err
 			}
 
 			logger.Debug().Str("link_id", link.ID).Str("link_kind", link.Kind.String()).Msg("Parsed link")
-			if err := td.TryDownloadLink(ctx, logger, link); err != nil {
+			if err := td.TryDownloadLink(jobCtx, logger, link); err != nil {
 				switch {
 				case errors.Is(err, context.DeadlineExceeded):
-					return send("⌛️ Download request timed out. You might need to increase the timeout.")
+					return send(jobCtx, "⌛️ Download request timed out. You might need to increase the timeout.")
 				case errors.Is(err, context.Canceled):
-					return send(downloadCanceledMessage(ctx))
+					return sendCancellationNotice(jobCtx, send, downloadCanceledMessage(jobCtx))
 				case errors.Is(err, tidal.ErrLoginRequired):
-					return send("🔑 Tidal login required. Use /" + tidalLoginCommand + " command to authorize the bot.")
+					return send(jobCtx, "🔑 Tidal login required. Use /"+tidalLoginCommand+" command to authorize the bot.")
 				case errors.Is(err, tidal.ErrTokenRefreshed):
-					return send("🔄 Tidal login token just got refreshed. Retry in a few seconds.")
+					return send(jobCtx, "🔄 Tidal login token just got refreshed. Retry in a few seconds.")
 				case errors.Is(err, tidal.ErrUnsupportedArtistLinkKind):
-					return send("🈲 Artist links are not supported yet.")
+					return send(jobCtx, "🈲 Artist links are not supported yet.")
 				case errors.Is(err, tidal.ErrUnsupportedVideoLinkKind):
-					return send("🈲 Video links are not supported yet.")
+					return send(jobCtx, "🈲 Video links are not supported yet.")
 				}
 
 				msg := strings.Join(
@@ -156,7 +156,7 @@ func NewTidalURLHandler(
 					},
 					"\n",
 				)
-				if err := send(msg); err != nil {
+				if err := send(jobCtx, msg); err != nil {
 					return err
 				}
 
@@ -166,16 +166,15 @@ func NewTidalURLHandler(
 			}
 
 			msg = "📤 Tidal " + link.Kind.String() + " `" + link.ID + "` downloaded. Uploading to Telegram..."
-			if err := send(msg); err != nil {
+			if err := send(jobCtx, msg); err != nil {
 				return err
 			}
 
 			notifyEmptyVolume := func(volume int) error {
-				_, err := b.SendMessage(chatID, fmt.Sprintf("No stream-ready tracks for volume %d.", volume), sendOpt)
-				return err //nolint:wrapcheck // Forward the send error through the upload callback.
+				return send(jobCtx, fmt.Sprintf("No stream-ready tracks for volume %d.", volume))
 			}
 			if err := up.Upload(
-				ctx,
+				jobCtx,
 				logger,
 				td.DownloadsDirFs,
 				link,
@@ -183,13 +182,15 @@ func NewTidalURLHandler(
 			); err != nil {
 				switch {
 				case errors.Is(err, context.DeadlineExceeded):
-					return send("⌛️ Upload request timed out. You might need to increase the timeout.")
+					return send(jobCtx, "⌛️ Upload request timed out. You might need to increase the timeout.")
 				case errors.Is(err, context.Canceled):
-					if errors.Is(context.Cause(ctx), ErrJobCanceled) {
-						return send("⏹️ Upload was canceled.")
+					if errors.Is(context.Cause(jobCtx), ErrJobCanceled) {
+						return sendCancellationNotice(jobCtx, send, "⏹️ Upload was canceled.")
 					}
 
-					return send("♿️ Bot is shutting down. Upload was not completed. Try again after bot restart.")
+					msg := "♿️ Bot is shutting down. Upload was not completed. Try again after bot restart."
+
+					return sendCancellationNotice(jobCtx, send, msg)
 				}
 
 				msg := strings.Join(
@@ -202,7 +203,7 @@ func NewTidalURLHandler(
 					},
 					"\n",
 				)
-				if err := send(msg); err != nil {
+				if err := send(jobCtx, msg); err != nil {
 					return err
 				}
 
@@ -212,13 +213,21 @@ func NewTidalURLHandler(
 			}
 
 			msg = "✅ Tidal " + link.Kind.String() + " `" + link.ID + "` was successfully uploaded."
-			if err := send(msg); err != nil {
+			if err := send(jobCtx, msg); err != nil {
 				return err
 			}
 		}
 
-		return send("✅ Tidal links were successfully uploaded.")
+		return send(jobCtx, "✅ Tidal links were successfully uploaded.")
 	}
+}
+
+// A terminal notice can still be sent after the job context has ended.
+func sendCancellationNotice(ctx context.Context, send func(context.Context, string) error, msg string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), botNotificationTimeout)
+	defer cancel()
+
+	return send(ctx, msg)
 }
 
 func downloadCanceledMessage(ctx context.Context) string {
@@ -248,7 +257,7 @@ func NewHelloCommandHandler(ctx context.Context, papaID int64, mamaID int64) han
 			msg = "Hello, mama! 👋🏻"
 		}
 
-		if _, err := b.SendMessage(chatID, msg, sendOpt); err != nil {
+		if _, err := b.SendMessageWithContext(ctx, chatID, msg, sendOpt); err != nil {
 			return fmt.Errorf("send message: %w", err)
 		}
 
@@ -270,7 +279,7 @@ func NewCancelCommandHandler(ctx context.Context, worker *Worker) handlers.Respo
 			return nil
 		}
 
-		if _, err := b.SendMessage(chatID, "Cancel request sent.", sendOpt); nil != err {
+		if _, err := b.SendMessageWithContext(ctx, chatID, "Cancel request sent.", sendOpt); nil != err {
 			return fmt.Errorf("send message: %w", err)
 		}
 
@@ -297,13 +306,17 @@ func NewTidalLoginCommandHandler(ctx context.Context, logger zerolog.Logger, td 
 		}
 		chatID := u.EffectiveMessage.Chat.Id
 
-		if !sem.TryAcquire(1) {
-			msg := "🈵 Another login flow is in progress. Try again later."
-			if _, err := b.SendMessage(chatID, msg, sendOpt); nil != err {
+		send := func(ctx context.Context, msg string) error {
+			if _, err := b.SendMessageWithContext(ctx, chatID, msg, sendOpt); nil != err {
 				return fmt.Errorf("send message: %w", err)
 			}
 
 			return nil
+		}
+
+		if !sem.TryAcquire(1) {
+			msg := "🈵 Another login flow is in progress. Try again later."
+			return send(ctx, msg)
 		}
 		defer sem.Release(1)
 
@@ -313,20 +326,12 @@ func NewTidalLoginCommandHandler(ctx context.Context, logger zerolog.Logger, td 
 		if nil != err {
 			if errors.Is(err, context.DeadlineExceeded) {
 				msg := "⏳ Tidal login request timed out. You might need to increase the timeout."
-				if _, err := b.SendMessage(chatID, msg, sendOpt); nil != err {
-					return fmt.Errorf("send message: %w", err)
-				}
-
-				return nil
+				return send(ctx, msg)
 			}
 
 			if errors.Is(err, context.Canceled) {
 				msg := "♿️ Bot is shutting down. Login flow is not completed."
-				if _, err := b.SendMessage(chatID, msg, sendOpt); nil != err {
-					return fmt.Errorf("send message: %w", err)
-				}
-
-				return nil
+				return sendCancellationNotice(ctx, send, msg)
 			}
 
 			msg := strings.Join(
@@ -339,8 +344,8 @@ func NewTidalLoginCommandHandler(ctx context.Context, logger zerolog.Logger, td 
 				},
 				"\n",
 			)
-			if _, err := b.SendMessage(chatID, msg, sendOpt); nil != err {
-				return fmt.Errorf("send message: %w", err)
+			if err := send(ctx, msg); nil != err {
+				return err
 			}
 
 			logger.Error().Err(err).Msg("failed to initiate login flow")
@@ -367,27 +372,19 @@ func NewTidalLoginCommandHandler(ctx context.Context, logger zerolog.Logger, td 
 			},
 			"\n",
 		)
-		if _, err = b.SendMessage(chatID, msg, sendOpt); nil != err {
-			return fmt.Errorf("send message: %w", err)
+		if err := send(loginCtx, msg); nil != err {
+			return err
 		}
 
 		if err := <-wait; nil != err {
 			if errors.Is(err, tidal.ErrLoginLinkExpired) {
 				msg := "⏳ Login link expired. You might need to start the login flow again."
-				if _, err = b.SendMessage(chatID, msg, sendOpt); nil != err {
-					return fmt.Errorf("send message: %w", err)
-				}
-
-				return nil
+				return send(ctx, msg)
 			}
 
 			if errors.Is(err, context.Canceled) {
 				msg := "♿️ Bot is shutting down. Login flow is not completed."
-				if _, err = b.SendMessage(chatID, msg, sendOpt); nil != err {
-					return fmt.Errorf("send message: %w", err)
-				}
-
-				return nil
+				return sendCancellationNotice(ctx, send, msg)
 			}
 
 			msg := strings.Join(
@@ -400,8 +397,8 @@ func NewTidalLoginCommandHandler(ctx context.Context, logger zerolog.Logger, td 
 				},
 				"\n",
 			)
-			if _, err = b.SendMessage(chatID, msg, sendOpt); nil != err {
-				return fmt.Errorf("send message: %w", err)
+			if err := send(ctx, msg); nil != err {
+				return err
 			}
 
 			logger.Error().Err(err).Msg("failed to login wait")
@@ -410,11 +407,8 @@ func NewTidalLoginCommandHandler(ctx context.Context, logger zerolog.Logger, td 
 		}
 
 		msg = "✅ Login successful. You can now use the bot to download Tidal links."
-		if _, err = b.SendMessage(chatID, msg, sendOpt); nil != err {
-			return fmt.Errorf("send message: %w", err)
-		}
 
-		return nil
+		return send(ctx, msg)
 	}
 }
 

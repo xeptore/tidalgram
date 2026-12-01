@@ -113,6 +113,10 @@ func LoginWithTerminal(
 				return fmt.Errorf("unknown error from QR code login: %w", err)
 			}
 
+			if err := ctx.Err(); nil != err {
+				return fmt.Errorf("start 2fa prompt: %w", err)
+			}
+
 			var pwd string
 			prompt := &survey.Password{ //nolint:exhaustruct_v5
 				Message: "Enter 2FA Password:",
@@ -128,7 +132,7 @@ func LoginWithTerminal(
 			}
 
 			if _, err = client.Auth().Password(ctx, pwd); nil != err {
-				return fmt.Errorf("finalize login with 2fa password: %v", err)
+				return fmt.Errorf("finalize login with 2fa password: %w", err)
 			}
 		}
 

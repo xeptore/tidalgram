@@ -41,6 +41,10 @@ func (r *retryMiddleware) Handle(next tg.Invoker) telegram.InvokeFunc {
 		var lastErr error
 
 		for attempt := range r.maxRetries {
+			if err := ctx.Err(); nil != err {
+				return fmt.Errorf("telegram request: %w", err)
+			}
+
 			err := next.Invoke(ctx, input, output)
 			if nil == err {
 				return nil

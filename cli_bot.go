@@ -77,7 +77,7 @@ func botRun(ctx context.Context, _ *cli.Command, logger zerolog.Logger, conf *co
 	<-ctx.Done()
 	logger.Warn().Msg("Stopping Tidalgram application")
 
-	if err := b.Stop(); nil != err {
+	if err := b.Stop(ctx); nil != err {
 		return fmt.Errorf("stop tidalgram bot: %w", err)
 	}
 	logger.Info().Msg("Tidalgram bot stopped successfully")

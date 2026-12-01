@@ -28,7 +28,7 @@ func (a *Auth) InitiateLoginFlow(ctx context.Context, logger zerolog.Logger) (*L
 		return nil, nil, fmt.Errorf("issue authorization request: %w", err)
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(res.ExpiresIn)*time.Second)
+	ctx, cancel := context.WithTimeoutCause(ctx, time.Duration(res.ExpiresIn)*time.Second, ErrLoginLinkExpired)
 	ticker := time.NewTicker(time.Duration(res.Interval) * time.Second * 5)
 	// There is one terminal result, even if the caller stops receiving.
 	done := make(chan error, 1)
@@ -38,45 +38,32 @@ func (a *Auth) InitiateLoginFlow(ctx context.Context, logger zerolog.Logger) (*L
 		defer ticker.Stop()
 		defer cancel()
 
-	waitloop:
 		for {
 			select {
 			case <-ctx.Done():
-				err := ctx.Err()
-				// ctx.Err() can never be nil in a ctx.Done block
-				if errors.Is(err, context.DeadlineExceeded) {
-					done <- ErrLoginLinkExpired
-					return
-				}
-
-				if errors.Is(err, context.Canceled) {
-					done <- context.Canceled
-					return
-				}
-
-				panic("unexpected context error in initiate login flow")
+				done <- loginContextError(ctx)
+				return
 			case <-ticker.C:
 				creds, err := a.poll(ctx, logger, res)
+				if nil != ctx.Err() {
+					done <- loginContextError(ctx)
+					return
+				}
 				if nil != err {
-					if errors.Is(err, ErrUnauthorized) {
-						continue waitloop
+					if errors.Is(err, ErrUnauthorized) || errors.Is(err, context.DeadlineExceeded) {
+						continue
 					}
 
-					if errors.Is(err, context.DeadlineExceeded) {
-						continue waitloop
-					}
-
-					if errors.Is(err, context.Canceled) {
-						done <- context.Canceled
-						return
-					}
-
-					done <- fmt.Errorf("unexpected error from authorization request poll: %w", err)
+					done <- fmt.Errorf("authorization request poll: %w", err)
 
 					return
 				}
 
-				done <- a.saveLoginCredentials(ctx, creds)
+				err = a.saveLoginCredentials(ctx, creds)
+				if nil != err && nil != ctx.Err() {
+					err = loginContextError(ctx)
+				}
+				done <- err
 
 				return
 			}
@@ -87,6 +74,14 @@ func (a *Auth) InitiateLoginFlow(ctx context.Context, logger zerolog.Logger) (*L
 		URL:       res.URL,
 		ExpiresIn: time.Duration(res.ExpiresIn) * time.Second,
 	}, done, nil
+}
+
+func loginContextError(ctx context.Context) error {
+	if errors.Is(context.Cause(ctx), ErrLoginLinkExpired) {
+		return ErrLoginLinkExpired
+	}
+
+	return ctx.Err() //nolint:wrapcheck // Preserve the caller's cancellation or deadline.
 }
 
 type authorizationResponse struct {

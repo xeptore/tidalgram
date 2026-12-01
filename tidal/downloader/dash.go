@@ -108,9 +108,13 @@ func (d *DashTrackStream) saveTo(
 			return fmt.Errorf("assemble track: %w", err)
 		}
 		chunkFileName := chunkPrefix + ".chunk." + strconv.Itoa(i)
-		if err := writeChunkToTrackFile(f, logger, chunkFileName); nil != err {
-			return fmt.Errorf("write track chunk to file: %v", err)
+		if err := writeChunkToTrackFile(ctx, f, logger, chunkFileName); nil != err {
+			return fmt.Errorf("write track chunk to file: %w", err)
 		}
+	}
+
+	if err := ctx.Err(); nil != err {
+		return fmt.Errorf("finish assembling track: %w", err)
 	}
 
 	if err := f.Sync(); nil != err {
@@ -121,7 +125,7 @@ func (d *DashTrackStream) saveTo(
 	return nil
 }
 
-func writeChunkToTrackFile(f *os.File, logger zerolog.Logger, chunkFileName string) (err error) {
+func writeChunkToTrackFile(ctx context.Context, f *os.File, logger zerolog.Logger, chunkFileName string) (err error) {
 	fp, err := os.OpenFile(chunkFileName, os.O_RDONLY, 0o0600)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to open track chunk file")
@@ -134,9 +138,19 @@ func writeChunkToTrackFile(f *os.File, logger zerolog.Logger, chunkFileName stri
 		}
 	}()
 
-	if _, err := io.Copy(f, fp); nil != err {
-		logger.Error().Err(err).Msg("Failed to copy track chunk to track file")
-		return fmt.Errorf("copy track chunk to track file: %v", err)
+	const copyBlockSize = 1 << 20
+	for {
+		if err := ctx.Err(); nil != err {
+			return fmt.Errorf("copy track chunk: %w", err)
+		}
+		_, err := io.CopyN(f, fp, copyBlockSize)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if nil != err {
+			logger.Error().Err(err).Msg("Failed to copy track chunk to track file")
+			return fmt.Errorf("copy track chunk to track file: %w", err)
+		}
 	}
 
 	if err := os.Remove(chunkFileName); nil != err {

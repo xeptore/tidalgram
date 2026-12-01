@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
@@ -21,7 +22,7 @@ func (loginTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return &http.Response{ //nolint:exhaustruct_v5
 		StatusCode: http.StatusOK,
 		Body: io.NopCloser(strings.NewReader(
-			`{"deviceCode":"device","userCode":"user","verificationUri":"example.com","expiresIn":60,"interval":5}`,
+			`{"deviceCode":"device","userCode":"user","verificationUri":"example.com","expiresIn":60,"interval":30}`,
 		)),
 		Request: req,
 	}, nil
@@ -52,4 +53,33 @@ func TestLoginWorkerExitsWhenCallerDoesNotReceive(t *testing.T) {
 		_, open := <-result
 		require.False(t, open)
 	})
+}
+
+func TestLoginWorkerDistinguishesCallerDeadlineFromLinkExpiry(t *testing.T) {
+	t.Parallel()
+
+	logger := zerolog.Nop()
+	client, err := auth.New(logger, t.TempDir(), loginTransport{})
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name    string
+		timeout time.Duration
+		want    error
+	}{
+		{name: "caller deadline", timeout: time.Second, want: context.DeadlineExceeded},
+		{name: "device link expiry", timeout: 2 * time.Minute, want: auth.ErrLoginLinkExpired},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), tc.timeout)
+				defer cancel()
+				_, result, err := client.InitiateLoginFlow(ctx, logger)
+				require.NoError(t, err)
+
+				require.ErrorIs(t, <-result, tc.want)
+			})
+		})
+	}
 }

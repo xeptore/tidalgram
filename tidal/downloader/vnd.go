@@ -134,9 +134,13 @@ func (v *VndTrackStream) saveTo(
 			return fmt.Errorf("assemble track: %w", err)
 		}
 		chunkFileName := chunkPrefix + ".chunk." + strconv.Itoa(i)
-		if err := writeChunkToTrackFile(f, logger, chunkFileName); nil != err {
-			return fmt.Errorf("write track chunk %d to file: %v", i, err)
+		if err := writeChunkToTrackFile(ctx, f, logger, chunkFileName); nil != err {
+			return fmt.Errorf("write track chunk %d to file: %w", i, err)
 		}
+	}
+
+	if err := ctx.Err(); nil != err {
+		return fmt.Errorf("finish assembling track: %w", err)
 	}
 
 	if err := f.Sync(); nil != err {

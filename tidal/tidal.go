@@ -123,6 +123,9 @@ func (c *Client) TryDownloadLink(ctx context.Context, logger zerolog.Logger, lin
 			return nil
 		},
 	)
+	if ctxErr := ctx.Err(); nil != ctxErr {
+		return fmt.Errorf("download link: %w", ctxErr)
+	}
 	if nil != err {
 		if errors.Is(err, ErrTokenRefreshed) {
 			// Give it another chance to download the link even when max retries are reached.
