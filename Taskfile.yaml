@@ -29,9 +29,9 @@ tasks:
           go build \
             -buildvcs=true \
             -trimpath \
-            -ldflags="-compressdwarf=true -extldflags=-static -s -w -buildid='' -X '{{.MODPATH}}/constant.CompileTime={{.COMPILE_TIME}}' -X '{{.MODPATH}}/constant.Version={{.VERSION}}'" \
+            -ldflags="-compressdwarf=true -extldflags=-static -s -w -buildid='' -X '{{.MODPATH}}/internal/buildinfo.CompileTime={{.COMPILE_TIME}}' -X '{{.MODPATH}}/internal/buildinfo.Version={{.VERSION}}'" \
             -o ./bin/tidalgram \
-            .
+            ./cmd/tidalgram
 
   clean-cache:
     cmds:
@@ -49,7 +49,7 @@ tasks:
 
   dev:
     cmds:
-      - go run .
+      - go run ./cmd/tidalgram
 
   test:
     cmds:
