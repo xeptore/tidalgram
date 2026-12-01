@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"os"
@@ -11,8 +12,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/joho/godotenv"
 	"github.com/rs/zerolog"
-	"github.com/samber/lo"
 	"gopkg.in/yaml.v3"
 
 	"github.com/xeptore/tidalgram/redact"
@@ -44,10 +45,6 @@ func (conf *Config) setDefaults() {
 func (conf *Config) validate() error {
 	if err := conf.Bot.validate(); nil != err {
 		return fmt.Errorf("bot config validation: %v", err)
-	}
-
-	if err := conf.Log.validate(); nil != err {
-		return fmt.Errorf("log config validation: %v", err)
 	}
 
 	if err := conf.Tidal.validate(); nil != err {
@@ -122,10 +119,10 @@ func (bp *SOCKS5Proxy) URL() *url.URL {
 		return nil
 	}
 
-	proxyURL := &url.URL{
+	proxyURL := &url.URL{ //nolint:exhaustruct_v5
 		Scheme: "socks5",
 		Host:   net.JoinHostPort(bp.Host, strconv.Itoa(bp.Port)),
-	} //nolint:exhaustruct_v5
+	}
 	if bp.Username != "" || bp.Password != "" {
 		proxyURL.User = url.UserPassword(bp.Username, bp.Password)
 	}
@@ -164,8 +161,8 @@ func (b *Bot) validate() error {
 		return errors.New("papa_id is required")
 	}
 
-	if b.Token == "" {
-		return errors.New("make sure the BOT_TOKEN environment variable is set")
+	if err := b.validateAPI(); err != nil {
+		return err
 	}
 
 	if i, err := os.Lstat(b.CredsDir); nil != err {
@@ -186,6 +183,14 @@ func (b *Bot) validate() error {
 		return fmt.Errorf("stat downloads_dir: %v", err)
 	} else if !i.IsDir() {
 		return errors.New("downloads_dir must be a directory")
+	}
+
+	return nil
+}
+
+func (b *Bot) validateAPI() error {
+	if b.Token == "" {
+		return errors.New("set BOT_TOKEN in the environment or .env file")
 	}
 
 	if err := b.Proxy.validate(); nil != err {
@@ -489,7 +494,7 @@ func (tg *Telegram) ToDict() *zerolog.Event {
 	return zerolog.
 		Dict().
 		Int("app_id", tg.AppID).
-		Str("app_hash", tg.AppHash).
+		Str("app_hash", redact.String(tg.AppHash)).
 		Dict("storage", tg.Storage.ToDict()).
 		Dict("proxy", tg.Proxy.ToDict()).
 		Dict("upload", tg.Upload.ToDict())
@@ -502,6 +507,18 @@ func (tg *Telegram) setDefaults() {
 }
 
 func (tg *Telegram) validate() error {
+	if err := tg.validateSession(); err != nil {
+		return err
+	}
+
+	if err := tg.Upload.validate(); err != nil {
+		return fmt.Errorf("upload config validation: %w", err)
+	}
+
+	return nil
+}
+
+func (tg *Telegram) validateSession() error {
 	if tg.AppID == 0 {
 		return errors.New("app_id is required")
 	}
@@ -516,10 +533,6 @@ func (tg *Telegram) validate() error {
 
 	if err := tg.Proxy.validate(); nil != err {
 		return fmt.Errorf("proxy config validation: %v", err)
-	}
-
-	if err := tg.Upload.validate(); nil != err {
-		return fmt.Errorf("upload config validation: %v", err)
 	}
 
 	return nil
@@ -703,24 +716,68 @@ func (tup *TelegramUploadPeer) validate() error {
 	return nil
 }
 
+const defaultFilename = "config.yaml"
+
 func Load(filename string) (*Config, error) {
-	data, err := os.ReadFile(lo.Ternary(len(filename) > 0, filename, "config.yaml"))
-	if nil != err {
-		return nil, fmt.Errorf("read config file %s: %v", filename, err)
+	return load(filename, true, (*Config).validate)
+}
+
+func LoadTelegram(filename string) (*Config, error) {
+	return load(filename, false, func(conf *Config) error {
+		if err := conf.Telegram.validateSession(); err != nil {
+			return fmt.Errorf("telegram config validation: %w", err)
+		}
+
+		return nil
+	})
+}
+
+func LoadBotAPI(filename string) (*Config, error) {
+	return load(filename, true, func(conf *Config) error {
+		if err := conf.Bot.validateAPI(); err != nil {
+			return fmt.Errorf("bot config validation: %w", err)
+		}
+
+		return nil
+	})
+}
+
+func load(filename string, needsBotToken bool, validate func(*Config) error) (*Config, error) {
+	useDefault := filename == ""
+	if useDefault {
+		filename = defaultFilename
+	}
+
+	data, err := os.ReadFile(filename)
+	if err != nil && (!useDefault || !errors.Is(err, os.ErrNotExist)) {
+		return nil, fmt.Errorf("read config file %q: %w", filename, err)
 	}
 
 	var conf Config
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
-	if err := decoder.Decode(&conf); nil != err {
-		return nil, fmt.Errorf("parse config file %s: %v", filename, err)
+	if err := decoder.Decode(&conf); err != nil && !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("parse config file %q: %w", filename, err)
 	}
 
-	conf.Bot.Token = os.Getenv("BOT_TOKEN")
-	conf.setDefaults()
+	if needsBotToken {
+		token, ok := os.LookupEnv("BOT_TOKEN")
+		if !ok {
+			env, err := godotenv.Read()
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return nil, fmt.Errorf("load .env file: %w", err)
+			}
+			token = env["BOT_TOKEN"]
+		}
+		conf.Bot.Token = token
+	}
 
-	if err := conf.validate(); nil != err {
-		return nil, fmt.Errorf("configuration validation: %v", err)
+	conf.setDefaults()
+	if err := conf.Log.validate(); err != nil {
+		return nil, fmt.Errorf("log config validation: %w", err)
+	}
+	if err := validate(&conf); err != nil {
+		return nil, fmt.Errorf("validate config %q: %w", filename, err)
 	}
 
 	return &conf, nil

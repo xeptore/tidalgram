@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"syscall"
@@ -22,12 +23,19 @@ import (
 )
 
 func Login(ctx context.Context, logger zerolog.Logger, conf config.Telegram) (err error) {
-	var (
-		stdin  = os.Stdin
-		stdout = os.Stdout
-	)
+	return LoginWithTerminal(ctx, logger, conf, os.Stdin, os.Stdout)
+}
 
-	if !isatty.IsTerminal(os.Stdout.Fd()) {
+func LoginWithTerminal(
+	ctx context.Context,
+	logger zerolog.Logger,
+	conf config.Telegram,
+	input io.Reader,
+	output io.Writer,
+) (err error) {
+	stdin, inputOK := input.(*os.File)
+	stdout, outputOK := output.(*os.File)
+	if !inputOK || !outputOK || !isatty.IsTerminal(stdin.Fd()) || !isatty.IsTerminal(stdout.Fd()) {
 		return syscall.ENOTTY
 	}
 

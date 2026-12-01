@@ -1,6 +1,7 @@
 package log
 
 import (
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -12,6 +13,10 @@ import (
 )
 
 func FromConfig(conf config.Log) zerolog.Logger {
+	return FromConfigWithWriter(os.Stderr, conf)
+}
+
+func FromConfigWithWriter(w io.Writer, conf config.Log) zerolog.Logger {
 	level, err := zerolog.ParseLevel(conf.Level)
 	if nil != err {
 		panic("invalid logging level: " + conf.Level)
@@ -20,7 +25,7 @@ func FromConfig(conf config.Log) zerolog.Logger {
 	switch strings.ToLower(conf.Format) {
 	case "json":
 		return zerolog.
-			New(os.Stderr).
+			New(w).
 			Hook(&stackHook{}).
 			With().
 			Timestamp().
@@ -31,7 +36,7 @@ func FromConfig(conf config.Log) zerolog.Logger {
 	case "pretty":
 		return zerolog.
 			New(zerolog.ConsoleWriter{ //nolint:exhaustruct_v5
-				Out:          os.Stderr,
+				Out:          w,
 				TimeFormat:   time.RFC3339,
 				TimeLocation: time.UTC,
 			}).
