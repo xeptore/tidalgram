@@ -49,7 +49,7 @@ func (d *Downloader) mix(ctx context.Context, logger zerolog.Logger, id string) 
 		wg, wgctx = errgroup.WithContext(ctx)
 	)
 
-	wg.SetLimit(d.conf.Concurrency.MixTracks)
+	wg.SetLimit(max(1, d.conf.Concurrency.MixTracks))
 
 	seen := make(map[string]struct{}, len(tracks))
 	for i, track := range tracks {

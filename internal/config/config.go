@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/url"
 	"os"
@@ -375,48 +376,26 @@ func (dt *DownloadTimeouts) setDefaults() {
 }
 
 func (dt *DownloadTimeouts) validate() error {
-	if dt.GetTrackCredits < 0 {
-		return errors.New("get_track_credits must be greater than 0")
-	}
-
-	if dt.GetTrackLyrics < 0 {
-		return errors.New("get_track_lyrics must be greater than 0")
-	}
-
-	if dt.DownloadCover < 0 {
-		return errors.New("download_cover must be greater than 0")
-	}
-
-	if dt.GetAlbumInfo < 0 {
-		return errors.New("get_album_info must be greater than 0")
-	}
-
-	if dt.GetStreamURLs < 0 {
-		return errors.New("get_stream_urls must be greater than 0")
-	}
-
-	if dt.GetPlaylistInfo < 0 {
-		return errors.New("get_playlist_info must be greater than 0")
-	}
-
-	if dt.GetMixInfo < 0 {
-		return errors.New("get_mix_info must be greater than 0")
-	}
-
-	if dt.GetPagedTracks < 0 {
-		return errors.New("get_page_tracks must be greater than 0")
-	}
-
-	if dt.DownloadDashSegment < 0 {
-		return errors.New("download_dash_segment must be greater than 0")
-	}
-
-	if dt.GetVNDTrackFileSize < 0 {
-		return errors.New("get_vnd_track_file_size must be greater than 0")
-	}
-
-	if dt.DownloadVNDSegment < 0 {
-		return errors.New("download_vnd_segment must be greater than 0")
+	const maxSeconds = math.MaxInt64 / int64(time.Second)
+	for _, timeout := range []struct {
+		name    string
+		seconds int
+	}{
+		{"get_track_credits", dt.GetTrackCredits},
+		{"get_track_lyrics", dt.GetTrackLyrics},
+		{"download_cover", dt.DownloadCover},
+		{"get_album_info", dt.GetAlbumInfo},
+		{"get_stream_urls", dt.GetStreamURLs},
+		{"get_playlist_info", dt.GetPlaylistInfo},
+		{"get_mix_info", dt.GetMixInfo},
+		{"get_paged_tracks", dt.GetPagedTracks},
+		{"download_dash_segment", dt.DownloadDashSegment},
+		{"get_vnd_track_file_size", dt.GetVNDTrackFileSize},
+		{"download_vnd_segment", dt.DownloadVNDSegment},
+	} {
+		if timeout.seconds <= 0 || int64(timeout.seconds) > maxSeconds {
+			return fmt.Errorf("%s must be between 1 and %d seconds", timeout.name, maxSeconds)
+		}
 	}
 
 	return nil

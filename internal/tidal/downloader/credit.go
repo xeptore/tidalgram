@@ -36,7 +36,7 @@ func (d *Downloader) artistCredits(ctx context.Context, logger zerolog.Logger, i
 		wg, wgctx = errgroup.WithContext(ctx)
 	)
 
-	wg.SetLimit(d.conf.Concurrency.ArtistCreditsTracks)
+	wg.SetLimit(max(1, d.conf.Concurrency.ArtistCreditsTracks))
 
 	seen := make(map[string]struct{}, len(tracks))
 	for i, track := range tracks {

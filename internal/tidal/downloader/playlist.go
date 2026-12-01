@@ -49,7 +49,7 @@ func (d *Downloader) playlist(ctx context.Context, logger zerolog.Logger, id str
 		wg, wgctx  = errgroup.WithContext(ctx)
 	)
 
-	wg.SetLimit(d.conf.Concurrency.PlaylistTracks)
+	wg.SetLimit(max(1, d.conf.Concurrency.PlaylistTracks))
 
 	seen := make(map[string]struct{}, len(tracks))
 	for i, track := range tracks {

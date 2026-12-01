@@ -71,7 +71,7 @@ func (v *VNDTrackStream) saveTo(
 			logger := logger.With().Int("chunk_index", i).Logger()
 
 			start := i * singlePartChunkSize
-			end := min((i+1)*singlePartChunkSize-1, fileSize)
+			end := start + min(singlePartChunkSize, fileSize-start) - 1
 
 			chunkFileName := chunkPrefix + ".chunk." + strconv.Itoa(i)
 			f, err := os.OpenFile(chunkFileName, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o0600)
@@ -208,6 +208,10 @@ func (v *VNDTrackStream) fileSize(
 					string(respBytes),
 				),
 			)
+		}
+
+		if size <= 0 {
+			return 0, fmt.Errorf("invalid track content length: %d", size)
 		}
 
 		return size, nil
@@ -415,8 +419,8 @@ func (v *VNDTrackStream) downloadChunkRange(
 		return fmt.Errorf("write track chunk response body to file: %w", copyErr)
 	}
 
-	if n == 0 {
-		return errors.New("empty track chunk")
+	if want := int64(end-start) + 1; n != want {
+		return fmt.Errorf("track chunk size: got %d bytes, want %d", n, want)
 	}
 
 	return nil

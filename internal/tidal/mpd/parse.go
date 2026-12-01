@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 )
 
@@ -73,14 +74,17 @@ func (m *MPD) parts() (*Parts, error) {
 		return nil, fmt.Errorf("unexpected content type %q with mime type %q", contentType, mimeType)
 	}
 
-	var partsCount int
+	partsCount := 1 // Include the initialization segment.
 	for _, segment := range m.Period.AdaptationSet.Representation.SegmentTemplate.SegmentTimeline.Segments {
+		if segment.Repeat < 0 || segment.Repeat >= math.MaxInt-partsCount {
+			return nil, fmt.Errorf("unsupported segment repeat count: %d", segment.Repeat)
+		}
 		partsCount += segment.Repeat + 1
 	}
 
 	return &Parts{
 		InitializationURLTemplate: m.Period.AdaptationSet.Representation.SegmentTemplate.Media,
-		Count:                     partsCount + 1,
+		Count:                     partsCount,
 	}, nil
 }
 

@@ -420,7 +420,7 @@ func (d *Downloader) fetchTrackCredits(
 		return nil, fmt.Errorf("get track credits: %w", err)
 	}
 
-	return cachedTrackCredits.Value(), nil
+	return cachedTrackCredits, nil
 }
 
 func (d *Downloader) downloadTrackCredits(

@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/karlseguin/ccache/v3"
@@ -39,7 +40,7 @@ func (c *memoryTrackMetaCache) Lookup(trackID string) (types.StoredTrack, bool) 
 		return types.StoredTrack{}, false //nolint:exhaustruct_v5
 	}
 
-	return item.Value(), true
+	return cloneStoredTrack(item.Value()), true
 }
 
 func (c *memoryTrackMetaCache) Put(trackID string, meta types.StoredTrack) error {
@@ -47,7 +48,16 @@ func (c *memoryTrackMetaCache) Put(trackID string, meta types.StoredTrack) error
 		return errors.New("track metadata cache key is empty")
 	}
 
-	c.c.Set(TrackMetaCacheKey(trackID), meta, DefaultTrackMetaTTL)
+	c.c.Set(TrackMetaCacheKey(trackID), cloneStoredTrack(meta), DefaultTrackMetaTTL)
 
 	return nil
+}
+
+func cloneStoredTrack(meta types.StoredTrack) types.StoredTrack {
+	meta.Artists = slices.Clone(meta.Artists)
+	if meta.Version != nil {
+		meta.Version = new(*meta.Version)
+	}
+
+	return meta
 }

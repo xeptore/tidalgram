@@ -25,3 +25,18 @@ func TestUploadProgressIgnoresOlderCallbacks(t *testing.T) {
 
 	assert.Equal(t, 100, monitor.Percent())
 }
+
+func TestBatchProgressWithEmptyAndReplacedSlots(t *testing.T) {
+	t.Parallel()
+
+	monitor := progress.NewBatchMonitor(2)
+	assert.Zero(t, monitor.Percent())
+
+	track := &progress.Track{Size: 100}
+	track.Finish()
+	monitor.Set(0, track, nil)
+	assert.Equal(t, 100, monitor.Percent())
+
+	monitor.Set(0, &progress.Track{Size: 100}, nil)
+	assert.Zero(t, monitor.Percent())
+}

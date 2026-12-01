@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"time"
@@ -28,8 +29,17 @@ func (a *Auth) InitiateLoginFlow(ctx context.Context, logger zerolog.Logger) (*L
 		return nil, nil, fmt.Errorf("issue authorization request: %w", err)
 	}
 
-	ctx, cancel := context.WithTimeoutCause(ctx, time.Duration(res.ExpiresIn)*time.Second, ErrLoginLinkExpired)
-	ticker := time.NewTicker(time.Duration(res.Interval) * time.Second * 5)
+	const pollUnit = 5 * time.Second
+	if res.ExpiresIn <= 0 || int64(res.ExpiresIn) > math.MaxInt64/int64(time.Second) {
+		return nil, nil, fmt.Errorf("invalid device authorization expiry: %d seconds", res.ExpiresIn)
+	}
+	if res.Interval <= 0 || int64(res.Interval) > math.MaxInt64/int64(pollUnit) {
+		return nil, nil, fmt.Errorf("invalid device authorization interval: %d seconds", res.Interval)
+	}
+
+	expiresIn := time.Duration(res.ExpiresIn) * time.Second
+	ctx, cancel := context.WithTimeoutCause(ctx, expiresIn, ErrLoginLinkExpired)
+	ticker := time.NewTicker(time.Duration(res.Interval) * pollUnit)
 	// There is one terminal result, even if the caller stops receiving.
 	done := make(chan error, 1)
 
@@ -72,7 +82,7 @@ func (a *Auth) InitiateLoginFlow(ctx context.Context, logger zerolog.Logger) (*L
 
 	return &LoginLink{
 		URL:       res.URL,
-		ExpiresIn: time.Duration(res.ExpiresIn) * time.Second,
+		ExpiresIn: expiresIn,
 	}, done, nil
 }
 

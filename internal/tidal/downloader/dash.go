@@ -187,7 +187,7 @@ func (d *dashStream) downloadChunk(
 	}()
 
 	start := idx * maxChunkParts
-	end := min(d.Info.Parts.Count, (idx+1)*maxChunkParts)
+	end := start + min(maxChunkParts, d.Info.Parts.Count-start)
 
 	// Reuse one buffer for the HTTP bodies in this chunk. Hide File.ReadFrom
 	// so CopyBuffer uses the supplied buffer for bodies that only implement Read.

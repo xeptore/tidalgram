@@ -159,14 +159,15 @@ func (c Cover) Write(b []byte) (err error) {
 		return fmt.Errorf("open cover file for write: %v", err)
 	}
 	defer func() {
+		if closeErr := f.Close(); nil != closeErr {
+			err = errors.Join(err, fmt.Errorf("close cover file: %w", closeErr))
+		}
 		if nil != err {
 			if removeErr := os.Remove(c.Path); nil != removeErr {
 				if !errors.Is(removeErr, os.ErrNotExist) {
 					err = errors.Join(err, fmt.Errorf("remove cover file: %v", removeErr))
 				}
 			}
-		} else if closeErr := f.Close(); nil != closeErr {
-			err = fmt.Errorf("close cover file: %v", closeErr)
 		}
 	}()
 
@@ -273,7 +274,7 @@ func (p InfoFile[T]) Write(v T) error {
 	return writeInfoFile(p, v)
 }
 
-func writeInfoFile[T any](file InfoFile[T], obj any) (err error) {
+func writeInfoFile[T any](file InfoFile[T], obj T) (err error) {
 	filePath := file.Path
 
 	f, err := os.OpenFile(filePath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o0600)
@@ -281,14 +282,15 @@ func writeInfoFile[T any](file InfoFile[T], obj any) (err error) {
 		return fmt.Errorf("open info file for write: %v", err)
 	}
 	defer func() {
+		if closeErr := f.Close(); nil != closeErr {
+			err = errors.Join(err, fmt.Errorf("close info file: %w", closeErr))
+		}
 		if nil != err {
 			if removeErr := os.Remove(filePath); nil != removeErr {
 				if !errors.Is(removeErr, os.ErrNotExist) {
 					err = errors.Join(err, fmt.Errorf("remove info file: %v", removeErr))
 				}
 			}
-		} else if closeErr := f.Close(); nil != closeErr {
-			err = fmt.Errorf("close info file: %v", closeErr)
 		}
 	}()
 

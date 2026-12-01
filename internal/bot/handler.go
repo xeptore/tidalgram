@@ -46,8 +46,12 @@ func NewChainHandler(handlers ...handlers.Response) handlers.Response {
 
 func NewPapaOrMamaOnlyGuard(papaID int64, mamaID int64) handlers.Response {
 	return func(b *gotgbot.Bot, u *ext.Context) error {
+		if u.EffectiveSender == nil {
+			return ErrNotPapaOrMama
+		}
+
 		senderID := u.EffectiveSender.Id()
-		if senderID != papaID && senderID != mamaID {
+		if senderID == 0 || (senderID != papaID && senderID != mamaID) {
 			return ErrNotPapaOrMama
 		}
 
@@ -412,8 +416,23 @@ func NewTidalLoginCommandHandler(ctx context.Context, logger zerolog.Logger, td 
 	}
 }
 
-func NewTidalAuthStatusCommandHandler(ctx context.Context, logger zerolog.Logger, td *tidal.Client) handlers.Response {
+func NewTidalAuthStatusCommandHandler(ctx context.Context, td *tidal.Client) handlers.Response {
 	return func(b *gotgbot.Bot, u *ext.Context) error {
-		panic("not implemented")
+		expiresAt := td.AuthExpiresAt()
+		var status string
+		switch {
+		case expiresAt.IsZero():
+			status = "Tidal login is required."
+		case !expiresAt.After(time.Now()):
+			status = "The Tidal access token has expired."
+		default:
+			status = "The Tidal access token expires at " + expiresAt.UTC().Format(time.RFC3339) + "."
+		}
+
+		if _, err := b.SendMessageWithContext(ctx, u.EffectiveMessage.Chat.Id, status, nil); err != nil {
+			return fmt.Errorf("send Tidal auth status: %w", err)
+		}
+
+		return nil
 	}
 }

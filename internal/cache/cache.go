@@ -1,8 +1,10 @@
 package cache
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -87,7 +89,7 @@ func (c *DownloadedCovers) Fetch(
 	k string,
 	ttl time.Duration,
 	fetch func() ([]byte, error),
-) (*ccache.Item[[]byte], error) {
+) ([]byte, error) {
 	v, err := fetchCached(
 		ctx,
 		c.entries,
@@ -95,6 +97,7 @@ func (c *DownloadedCovers) Fetch(
 		k,
 		ttl,
 		fetch,
+		bytes.Clone,
 	)
 	if nil != err {
 		return nil, fmt.Errorf("fetch cover: %w", err)
@@ -113,7 +116,7 @@ func (c *AlbumMetadata) Fetch(
 	k string,
 	ttl time.Duration,
 	fetch func() (*types.AlbumMeta, error),
-) (*ccache.Item[*types.AlbumMeta], error) {
+) (*types.AlbumMeta, error) {
 	v, err := fetchCached(
 		ctx,
 		c.entries,
@@ -121,6 +124,7 @@ func (c *AlbumMetadata) Fetch(
 		k,
 		ttl,
 		fetch,
+		cloneAlbumMeta,
 	)
 	if nil != err {
 		return nil, fmt.Errorf("fetch album meta: %w", err)
@@ -139,7 +143,7 @@ func (c *TrackCredits) Fetch(
 	k string,
 	ttl time.Duration,
 	fetch func() (*types.TrackCredits, error),
-) (*ccache.Item[*types.TrackCredits], error) {
+) (*types.TrackCredits, error) {
 	v, err := fetchCached(
 		ctx,
 		c.entries,
@@ -147,6 +151,7 @@ func (c *TrackCredits) Fetch(
 		k,
 		ttl,
 		fetch,
+		cloneTrackCredits,
 	)
 	if nil != err {
 		return nil, fmt.Errorf("fetch track credits: %w", err)
@@ -156,12 +161,14 @@ func (c *TrackCredits) Fetch(
 }
 
 func (c *TrackCredits) Set(k string, v *types.TrackCredits, ttl time.Duration) {
-	c.entries.Set(k, v, ttl)
+	c.entries.Set(k, cloneTrackCredits(v), ttl)
 }
 
 // Close stops the cache workers. Call it after all cache use has finished.
 func (c *Cache) Close() {
-	c.stop()
+	if c.stop != nil {
+		c.stop()
+	}
 }
 
 type pendingFetches struct {
@@ -176,14 +183,16 @@ func fetchCached[T any](
 	key string,
 	ttl time.Duration,
 	fetch func() (T, error),
-) (*ccache.Item[T], error) {
+	clone func(T) T,
+) (T, error) {
+	var zero T
 	var done chan struct{}
 	for {
 		if err := ctx.Err(); nil != err {
-			return nil, fmt.Errorf("fetch canceled: %w", err)
+			return zero, fmt.Errorf("fetch canceled: %w", err)
 		}
 		if item := entries.Get(key); nil != item && !item.Expired() {
-			return item, nil
+			return clone(item.Value()), nil
 		}
 
 		pending.mu.Lock()
@@ -199,7 +208,7 @@ func fetchCached[T any](
 
 		select {
 		case <-ctx.Done():
-			return nil, fmt.Errorf("wait for cache entry: %w", ctx.Err())
+			return zero, fmt.Errorf("wait for cache entry: %w", ctx.Err())
 		case <-inFlight:
 		}
 	}
@@ -211,10 +220,41 @@ func fetchCached[T any](
 		pending.mu.Unlock()
 	}()
 
-	item, err := entries.Fetch(key, ttl, fetch)
+	item, err := entries.Fetch(key, ttl, func() (T, error) {
+		value, err := fetch()
+		if err != nil {
+			return zero, err
+		}
+
+		return clone(value), nil
+	})
 	if nil != err {
-		return nil, fmt.Errorf("load cache entry: %w", err)
+		return zero, fmt.Errorf("load cache entry: %w", err)
 	}
 
-	return item, nil
+	return clone(item.Value()), nil
+}
+
+func cloneAlbumMeta(meta *types.AlbumMeta) *types.AlbumMeta {
+	if meta == nil {
+		return nil
+	}
+
+	return new(*meta)
+}
+
+func cloneTrackCredits(credits *types.TrackCredits) *types.TrackCredits {
+	if credits == nil {
+		return nil
+	}
+
+	return &types.TrackCredits{
+		Producers:           slices.Clone(credits.Producers),
+		Composers:           slices.Clone(credits.Composers),
+		Lyricists:           slices.Clone(credits.Lyricists),
+		AdditionalProducers: slices.Clone(credits.AdditionalProducers),
+		Engineers:           slices.Clone(credits.Engineers),
+		Arrangers:           slices.Clone(credits.Arrangers),
+		Publishers:          slices.Clone(credits.Publishers),
+	}
 }

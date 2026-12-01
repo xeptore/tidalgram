@@ -99,7 +99,7 @@ func (d *Downloader) album(ctx context.Context, logger zerolog.Logger, id string
 		wg, wgctx           = errgroup.WithContext(ctx)
 	)
 
-	wg.SetLimit(d.conf.Concurrency.AlbumTracks)
+	wg.SetLimit(max(1, d.conf.Concurrency.AlbumTracks))
 
 	seen := make(map[string]struct{})
 schedule:
@@ -291,7 +291,7 @@ func (d *Downloader) fetchAlbumMeta(
 		return nil, fmt.Errorf("download album meta: %w", err)
 	}
 
-	return cachedAlbumMeta.Value(), nil
+	return cachedAlbumMeta, nil
 }
 
 func (d *Downloader) downloadAlbumMeta(

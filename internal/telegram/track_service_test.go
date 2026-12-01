@@ -640,6 +640,17 @@ func TestUploadedDocumentFromUpdates(t *testing.T) {
 	require.Equal(t, int64(6), got.Peer.AccessHash)
 }
 
+func TestUploadedDocumentFromTypedNilUpdates(t *testing.T) {
+	t.Parallel()
+
+	peer := telegram.InputPeer{
+		InputPeerClass: &tg.InputPeerChannel{ChannelID: 5, AccessHash: 6},
+	}
+	var updates *tg.Updates
+	_, err := telegram.UploadedDocumentFromUpdates(updates, peer)
+	require.ErrorContains(t, err, "nil telegram updates")
+}
+
 const testCoverPath = "cover.jpg"
 
 var errCacheWrite = errors.New("cache write failed")

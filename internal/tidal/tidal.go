@@ -62,7 +62,9 @@ func New(logger zerolog.Logger, credsDir, dlDir string, conf config.Tidal) (*Cli
 
 // Close stops the cache workers after client operations have finished.
 func (c *Client) Close() {
-	c.cache.Close()
+	if c.cache != nil {
+		c.cache.Close()
+	}
 }
 
 var (
@@ -149,6 +151,11 @@ func (c *Client) TryInitiateLoginFlow(
 	}
 
 	return link, wait, nil
+}
+
+// AuthExpiresAt reports when the locally stored access token expires.
+func (c *Client) AuthExpiresAt() time.Time {
+	return c.auth.Credentials().ExpiresAt
 }
 
 // NormalizePathParts normalizes URL path parts by handling "browse" prefix and "u" suffix.

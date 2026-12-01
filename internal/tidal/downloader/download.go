@@ -103,7 +103,7 @@ func (d *Downloader) Download(ctx context.Context, logger zerolog.Logger, link t
 	case types.LinkKindUnknown:
 	}
 
-	panic("unexpected link kind: " + strconv.Itoa(int(link.Kind)))
+	return fmt.Errorf("unexpected link kind: %d", link.Kind)
 }
 
 func (d *Downloader) fetchListPagedItems(

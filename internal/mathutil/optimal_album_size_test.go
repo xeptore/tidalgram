@@ -11,6 +11,8 @@ import (
 func TestOptimalAlbumSize(t *testing.T) {
 	t.Parallel()
 
+	assert.Zero(t, mathutil.OptimalAlbumSize(0))
+	assert.Exactly(t, 1, mathutil.OptimalAlbumSize(1))
 	assert.Exactly(t, 10, mathutil.OptimalAlbumSize(10))
 	assert.Exactly(t, 6, mathutil.OptimalAlbumSize(11))
 	assert.Exactly(t, 6, mathutil.OptimalAlbumSize(12))

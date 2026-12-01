@@ -84,8 +84,11 @@ func New(logger zerolog.Logger, dir string, transport http.RoundTripper) (*Auth,
 }
 
 func (a *Auth) Credentials() *Credentials {
-	snapshot := *a.credentials.Load()
-	return &snapshot
+	if creds := a.credentials.Load(); creds != nil {
+		return new(*creds)
+	}
+
+	return new(Credentials)
 }
 
 // saveCredentials is called with the update permit held.

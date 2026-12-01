@@ -56,8 +56,8 @@ type InputPeer struct {
 func (p *InputPeer) ReadHistory(ctx context.Context, client *tg.Client) error {
 	if p.isChannel {
 		inputChannel, ok := p.InputPeerClass.(*tg.InputPeerChannel)
-		if !ok {
-			panic(fmt.Sprintf("input peer is not a channel, got: %T", p.InputPeerClass))
+		if !ok || inputChannel == nil {
+			return fmt.Errorf("invalid channel peer: %T", p.InputPeerClass)
 		}
 
 		_, err := client.ChannelsReadHistory(ctx, &tg.ChannelsReadHistoryRequest{
@@ -179,7 +179,7 @@ func NewUploader(ctx context.Context, logger zerolog.Logger, conf config.Telegra
 			case dialogs.Channel:
 				kind = "channel"
 			default:
-				panic(fmt.Sprintf("invalid peer kind: %d", dialogKey.Kind))
+				return fmt.Errorf("invalid peer kind: %d", dialogKey.Kind)
 			}
 
 			if dialogKey.ID != conf.Upload.Peer.ID || kind != conf.Upload.Peer.Kind {
@@ -230,6 +230,10 @@ func NewUploader(ctx context.Context, logger zerolog.Logger, conf config.Telegra
 }
 
 func (u *Uploader) Close() error {
+	if u.close == nil {
+		return nil
+	}
+
 	if err := u.close(); nil != err {
 		return fmt.Errorf("close telegram uploader: %w", err)
 	}
@@ -290,13 +294,13 @@ func (u *Uploader) Upload(
 			link.ID,
 		)
 	case types.LinkKindVideo:
-		return errors.New("artist links are not supported")
+		return errors.New("video links are not supported")
 	case types.LinkKindArtist:
 		return errors.New("artist links are not supported")
 	case types.LinkKindUnknown:
 	}
 
-	panic(fmt.Sprintf("unknown link kind: %s", link.Kind))
+	return fmt.Errorf("unknown link kind: %s", link.Kind)
 }
 
 func (u *Uploader) newUploader() *uploader.Uploader {
@@ -506,6 +510,10 @@ func (u *Uploader) sendTrackBatches(
 	loadTrack func(string) (albumTrack, error),
 	loadCover func(context.Context) (tg.InputFileClass, error),
 ) error {
+	if len(trackIDs) == 0 {
+		return nil
+	}
+
 	for ids := range slices.Chunk(trackIDs, mathutil.OptimalAlbumSize(len(trackIDs))) {
 		if err := ctx.Err(); err != nil {
 			return err //nolint:wrapcheck // Preserve the context error for callers.

@@ -48,7 +48,7 @@ func (d *Downloader) fetchCover(
 		return nil, fmt.Errorf("download cover: %w", err)
 	}
 
-	return cachedCover.Value(), nil
+	return cachedCover, nil
 }
 
 func (d *Downloader) downloadCover(

@@ -11,18 +11,30 @@ import (
 func messagePeerFrom(peer InputPeer) (MessagePeer, error) {
 	switch p := peer.InputPeerClass.(type) {
 	case *tg.InputPeerUser:
+		if p == nil {
+			return MessagePeer{}, fmt.Errorf("nil telegram peer %T", p)
+		}
+
 		return MessagePeer{
 			Kind:       PeerKindUser,
 			ID:         p.UserID,
 			AccessHash: p.AccessHash,
 		}, nil
 	case *tg.InputPeerChat:
+		if p == nil {
+			return MessagePeer{}, fmt.Errorf("nil telegram peer %T", p)
+		}
+
 		return MessagePeer{
 			Kind:       PeerKindChat,
 			ID:         p.ChatID,
 			AccessHash: 0,
 		}, nil
 	case *tg.InputPeerChannel:
+		if p == nil {
+			return MessagePeer{}, fmt.Errorf("nil telegram peer %T", p)
+		}
+
 		return MessagePeer{
 			Kind:       PeerKindChannel,
 			ID:         p.ChannelID,
@@ -95,8 +107,16 @@ func UploadedDocumentFromUpdates(updates tg.UpdatesClass, peer InputPeer) (Uploa
 func updateList(updates tg.UpdatesClass) ([]tg.UpdateClass, error) {
 	switch updates := updates.(type) {
 	case *tg.Updates:
+		if updates == nil {
+			return nil, fmt.Errorf("nil telegram updates %T", updates)
+		}
+
 		return updates.Updates, nil
 	case *tg.UpdatesCombined:
+		if updates == nil {
+			return nil, fmt.Errorf("nil telegram updates %T", updates)
+		}
+
 		return updates.Updates, nil
 	default:
 		return nil, fmt.Errorf("unexpected telegram updates %T", updates)
@@ -107,15 +127,21 @@ func messageFromUpdate(upd tg.UpdateClass) (*tg.Message, bool, error) {
 	var class tg.MessageClass
 	switch upd := upd.(type) {
 	case *tg.UpdateNewMessage:
+		if upd == nil {
+			return nil, true, fmt.Errorf("nil telegram update %T", upd)
+		}
 		class = upd.Message
 	case *tg.UpdateNewChannelMessage:
+		if upd == nil {
+			return nil, true, fmt.Errorf("nil telegram update %T", upd)
+		}
 		class = upd.Message
 	default:
 		return nil, false, nil
 	}
 
 	message, ok := class.(*tg.Message)
-	if !ok {
+	if !ok || message == nil {
 		return nil, true, fmt.Errorf("sent telegram message is %T", class)
 	}
 
@@ -137,11 +163,11 @@ func RefreshedUploadedDocument(
 	for _, item := range messages {
 		switch message := item.(type) {
 		case *tg.MessageEmpty:
-			if message.ID == cached.MessageID || message.ID == 0 {
+			if message != nil && (message.ID == cached.MessageID || message.ID == 0) {
 				sawEmpty = true
 			}
 		case *tg.Message:
-			if message.ID != cached.MessageID {
+			if message == nil || message.ID != cached.MessageID {
 				continue
 			}
 
@@ -178,10 +204,22 @@ func RefreshedUploadedDocument(
 func historyMessages(result tg.MessagesMessagesClass) ([]tg.MessageClass, error) {
 	switch result := result.(type) {
 	case *tg.MessagesMessages:
+		if result == nil {
+			return nil, fmt.Errorf("nil telegram messages result %T", result)
+		}
+
 		return result.Messages, nil
 	case *tg.MessagesMessagesSlice:
+		if result == nil {
+			return nil, fmt.Errorf("nil telegram messages result %T", result)
+		}
+
 		return result.Messages, nil
 	case *tg.MessagesChannelMessages:
+		if result == nil {
+			return nil, fmt.Errorf("nil telegram messages result %T", result)
+		}
+
 		return result.Messages, nil
 	case *tg.MessagesMessagesNotModified:
 		return nil, errors.New("telegram returned a messages-not-modified result")
@@ -196,7 +234,7 @@ func documentFromMessage(message *tg.Message) (*tg.Document, error) {
 	}
 
 	media, ok := message.Media.(*tg.MessageMediaDocument)
-	if !ok {
+	if !ok || media == nil {
 		return nil, fmt.Errorf("telegram message %d media is %T, expected document", message.ID, message.Media)
 	}
 	if nil == media.Document {
@@ -204,7 +242,7 @@ func documentFromMessage(message *tg.Message) (*tg.Document, error) {
 	}
 
 	document, ok := media.Document.(*tg.Document)
-	if !ok {
+	if !ok || document == nil {
 		return nil, fmt.Errorf("telegram message %d document is %T", message.ID, media.Document)
 	}
 	if len(document.FileReference) == 0 {

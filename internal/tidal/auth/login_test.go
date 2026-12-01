@@ -16,23 +16,29 @@ import (
 	"github.com/xeptore/tidalgram/internal/tidal/auth"
 )
 
-type loginTransport struct{}
+type loginTransport string
 
-func (loginTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+func (body loginTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return &http.Response{ //nolint:exhaustruct_v5
 		StatusCode: http.StatusOK,
-		Body: io.NopCloser(strings.NewReader(
-			`{"deviceCode":"device","userCode":"user","verificationUri":"example.com","expiresIn":60,"interval":30}`,
-		)),
-		Request: req,
+		Body:       io.NopCloser(strings.NewReader(string(body))),
+		Request:    req,
 	}, nil
 }
+
+const validLoginTransport loginTransport = `{
+	"deviceCode":"device",
+	"userCode":"user",
+	"verificationUri":"example.com",
+	"expiresIn":60,
+	"interval":30
+}`
 
 func TestLoginWorkerExitsWhenCallerDoesNotReceive(t *testing.T) {
 	t.Parallel()
 
 	logger := zerolog.Nop()
-	client, err := auth.New(logger, t.TempDir(), loginTransport{})
+	client, err := auth.New(logger, t.TempDir(), validLoginTransport)
 	require.NoError(t, err)
 
 	synctest.Test(t, func(t *testing.T) {
@@ -59,7 +65,7 @@ func TestLoginWorkerDistinguishesCallerDeadlineFromLinkExpiry(t *testing.T) {
 	t.Parallel()
 
 	logger := zerolog.Nop()
-	client, err := auth.New(logger, t.TempDir(), loginTransport{})
+	client, err := auth.New(logger, t.TempDir(), validLoginTransport)
 	require.NoError(t, err)
 
 	for _, tc := range []struct {
@@ -82,4 +88,17 @@ func TestLoginWorkerDistinguishesCallerDeadlineFromLinkExpiry(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestLoginRejectsInvalidPollingInterval(t *testing.T) {
+	t.Parallel()
+
+	logger := zerolog.Nop()
+	client, err := auth.New(logger, t.TempDir(), loginTransport(`{"expiresIn":60,"interval":0}`))
+	require.NoError(t, err)
+
+	link, result, err := client.InitiateLoginFlow(t.Context(), logger)
+	require.ErrorContains(t, err, "invalid device authorization interval")
+	assert.Nil(t, link)
+	assert.Nil(t, result)
 }

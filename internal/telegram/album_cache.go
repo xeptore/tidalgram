@@ -197,7 +197,7 @@ func (u *Uploader) prepareAlbumSlots(
 	sharedCover tg.InputFileClass,
 ) error {
 	wg, wgctx := errgroup.WithContext(ctx)
-	wg.SetLimit(u.conf.Upload.Limit)
+	wg.SetLimit(max(1, u.conf.Upload.Limit))
 
 	for i := range slots {
 		if nil != slots[i].cached {

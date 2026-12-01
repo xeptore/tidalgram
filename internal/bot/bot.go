@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/PaulSonOfLars/gotgbot/v2"
 	"github.com/PaulSonOfLars/gotgbot/v2/ext"
@@ -394,7 +395,7 @@ func (b *Bot) RegisterHandlers(
 				"tidal_auth_status",
 				NewChainHandler(
 					NewPapaOrMamaOnlyGuard(conf.PapaID, conf.MamaID),
-					NewTidalAuthStatusCommandHandler(ctx, logger, td),
+					NewTidalAuthStatusCommandHandler(ctx, td),
 				),
 			).
 			SetAllowChannel(false).
@@ -407,12 +408,8 @@ func tidalURLFilter(msg *gotgbot.Message) bool {
 		return false
 	}
 
-	for _, ent := range msg.Entities {
-		if ent.Type != "url" {
-			continue
-		}
-
-		if IsTidalURL(gotgbot.ParseEntity(msg.Text, ent).Url) {
+	for msgURL := range messageURLs(msg) {
+		if IsTidalURL(msgURL) {
 			return true
 		}
 	}
@@ -457,12 +454,7 @@ func IsTidalURL(msg string) bool {
 func extractMessageLinks(msg *gotgbot.Message) []types.Link {
 	out := make([]types.Link, 0, len(msg.Entities))
 
-	for _, ent := range msg.Entities {
-		if ent.Type != "url" {
-			continue
-		}
-
-		msgURL := gotgbot.ParseEntity(msg.Text, ent).Url
+	for msgURL := range messageURLs(msg) {
 		if !IsTidalURL(msgURL) {
 			continue
 		}
@@ -472,4 +464,21 @@ func extractMessageLinks(msg *gotgbot.Message) []types.Link {
 	}
 
 	return slices.Clip(out)
+}
+
+func messageURLs(msg *gotgbot.Message) func(yield func(string) bool) {
+	return func(yield func(string) bool) {
+		text := utf16.Encode([]rune(msg.Text))
+		size := int64(len(text))
+		for _, ent := range msg.Entities {
+			if ent.Type != "url" || ent.Offset < 0 || ent.Offset > size ||
+				ent.Length <= 0 || ent.Length > size-ent.Offset {
+				continue
+			}
+
+			if !yield(string(utf16.Decode(text[ent.Offset : ent.Offset+ent.Length]))) {
+				return
+			}
+		}
+	}
 }

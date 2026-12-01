@@ -13,19 +13,16 @@ type Monitor interface {
 }
 
 type BatchMonitor struct {
-	total  int64
 	tracks []BatchTrack
 }
 
 func NewBatchMonitor(size int) *BatchMonitor {
 	return &BatchMonitor{
-		total:  0,
 		tracks: make([]BatchTrack, size),
 	}
 }
 
 func (p *BatchMonitor) Set(i int, t *Track, c *Cover) {
-	p.total += t.Size + c.Size
 	p.tracks[i] = BatchTrack{
 		cover: c,
 		track: t,
@@ -38,12 +35,19 @@ func (p *BatchMonitor) At(i int) (*Track, *Cover) {
 }
 
 func (p *BatchMonitor) Percent() int {
-	var uploaded int64
+	var uploaded, total int64
 	for _, f := range p.tracks {
-		uploaded += f.cover.uploaded.Load() + f.track.uploaded.Load()
+		if f.cover != nil {
+			total += f.cover.Size
+			uploaded += f.cover.uploaded.Load()
+		}
+		if f.track != nil {
+			total += f.track.Size
+			uploaded += f.track.uploaded.Load()
+		}
 	}
 
-	return int(math.Floor(float64(uploaded) / float64(p.total) * 100))
+	return percent(uploaded, total)
 }
 
 type BatchTrack struct {
@@ -52,19 +56,16 @@ type BatchTrack struct {
 }
 
 type AlbumMonitor struct {
-	total  int64
 	tracks []AlbumTrack
 }
 
 func NewAlbumMonitor(size int) *AlbumMonitor {
 	return &AlbumMonitor{
-		total:  0,
 		tracks: make([]AlbumTrack, size),
 	}
 }
 
 func (p *AlbumMonitor) Set(i int, t *Track) {
-	p.total += t.Size
 	p.tracks[i] = AlbumTrack{
 		track: t,
 	}
@@ -75,12 +76,15 @@ func (p *AlbumMonitor) At(i int) *Track {
 }
 
 func (p *AlbumMonitor) Percent() int {
-	var uploaded int64
+	var uploaded, total int64
 	for _, f := range p.tracks {
-		uploaded += f.track.uploaded.Load()
+		if f.track != nil {
+			total += f.track.Size
+			uploaded += f.track.uploaded.Load()
+		}
 	}
 
-	return int(math.Floor(float64(uploaded) / float64(p.total) * 100))
+	return percent(uploaded, total)
 }
 
 type AlbumTrack struct {
@@ -102,8 +106,13 @@ func NewTrackMonitor(cover *Cover, track *Track) *TrackMonitor {
 }
 
 func (p *TrackMonitor) Percent() int {
+	if p.total <= 0 {
+		return 0
+	}
+
 	uploaded := p.cover.uploaded.Load() + p.track.uploaded.Load()
-	return int(math.Floor(float64(uploaded) / float64(p.total) * 100))
+
+	return percent(uploaded, p.total)
 }
 
 type CoverMonitor struct {
@@ -119,8 +128,21 @@ func NewCoverMonitor(cover *Cover) *CoverMonitor {
 }
 
 func (p *CoverMonitor) Percent() int {
+	if p.total <= 0 {
+		return 0
+	}
+
 	uploaded := p.cover.uploaded.Load()
-	return int(math.Floor(float64(uploaded) / float64(p.total) * 100))
+
+	return percent(uploaded, p.total)
+}
+
+func percent(uploaded, total int64) int {
+	if total <= 0 {
+		return 0
+	}
+
+	return int(math.Floor(float64(min(uploaded, total)) / float64(total) * 100))
 }
 
 type Cover struct {
