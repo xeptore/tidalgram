@@ -279,7 +279,7 @@ func botRun(ctx context.Context, cmd *cli.Command) error {
 	}()
 	logger.Debug().Msg("Telegram uploader created")
 
-	worker := bot.NewWorker(1)
+	worker := new(bot.Worker)
 
 	b.RegisterHandlers(ctx, logger, conf.Bot, td, up, worker)
 

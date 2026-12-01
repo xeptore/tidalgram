@@ -7,13 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"strconv"
 
 	"github.com/rs/zerolog"
 	"github.com/samber/lo"
 	"golang.org/x/sync/errgroup"
 
+	"github.com/xeptore/tidalgram/tidal/fs"
 	"github.com/xeptore/tidalgram/tidal/types"
 )
 
@@ -32,7 +32,13 @@ func (d *Downloader) artistCredits(ctx context.Context, logger zerolog.Logger, i
 
 	wg.SetLimit(d.conf.Concurrency.ArtistCreditsTracks)
 
+	seen := make(map[string]struct{}, len(tracks))
 	for i, track := range tracks {
+		if _, exists := seen[track.ID]; exists {
+			continue
+		}
+		seen[track.ID] = struct{}{}
+
 		wg.Go(func() (err error) {
 			select {
 			case <-wgctx.Done():
@@ -59,87 +65,66 @@ func (d *Downloader) artistCredits(ctx context.Context, logger zerolog.Logger, i
 				}
 			}
 
-			if exists, err := trackFs.AlreadyDownloaded(); nil != err {
-				logger.Error().Err(err).Msg("Failed to check if track exists")
-				return fmt.Errorf("check if track exists: %v", err)
-			} else if exists {
-				return nil
-			}
-			defer func() {
+			return fs.SaveTrack(trackFs.Path, trackFs.InfoFile, func() (types.StoredTrack, error) {
+				ext, quality, err := d.downloadTrack(wgctx, logger, creds.Token, track.ID, trackFs.Path)
 				if nil != err {
-					if removeErr := trackFs.Remove(); nil != removeErr {
-						if !errors.Is(removeErr, os.ErrNotExist) {
-							logger.Error().Err(removeErr).Msg("Failed to remove artist credits track file")
-							err = errors.Join(err, fmt.Errorf("remove artist credits track file: %v", removeErr))
-						}
-					}
+					return types.StoredTrack{}, fmt.Errorf("download track: %w", err)
 				}
-			}()
 
-			ext, quality, err := d.downloadTrack(wgctx, logger, creds.Token, track.ID, trackFs.Path)
-			if nil != err {
-				return fmt.Errorf("download track: %w", err)
-			}
+				trackCredits, err := d.getTrackCredits(wgctx, logger, creds.Token, track.ID)
+				if nil != err {
+					return types.StoredTrack{}, fmt.Errorf("get track credits: %w", err)
+				}
 
-			trackCredits, err := d.getTrackCredits(wgctx, logger, creds.Token, track.ID)
-			if nil != err {
-				return fmt.Errorf("get track credits: %w", err)
-			}
+				trackLyrics, err := d.downloadTrackLyrics(wgctx, logger, creds.Token, creds.CountryCode, track.ID)
+				if nil != err {
+					return types.StoredTrack{}, fmt.Errorf("download track lyrics: %w", err)
+				}
 
-			trackLyrics, err := d.downloadTrackLyrics(wgctx, logger, creds.Token, creds.CountryCode, track.ID)
-			if nil != err {
-				return fmt.Errorf("download track lyrics: %w", err)
-			}
+				album, err := d.getAlbumMeta(wgctx, logger, creds.Token, creds.CountryCode, track.AlbumID)
+				if nil != err {
+					return types.StoredTrack{}, fmt.Errorf("get album meta: %w", err)
+				}
 
-			album, err := d.getAlbumMeta(wgctx, logger, creds.Token, creds.CountryCode, track.AlbumID)
-			if nil != err {
-				return fmt.Errorf("get album meta: %w", err)
-			}
-
-			attrs := TrackEmbeddedAttrs{
-				LeadArtist:   track.Artist,
-				Album:        track.AlbumTitle,
-				AlbumArtist:  album.Artist,
-				Artists:      track.Artists,
-				Copyright:    track.Copyright,
-				CoverPath:    trackFs.Cover.Path,
-				ISRC:         track.ISRC,
-				ReleaseDate:  album.ReleaseDate,
-				Title:        track.Title,
-				TrackNumber:  track.TrackNumber,
-				TotalTracks:  album.TotalTracks,
-				Version:      track.Version,
-				VolumeNumber: track.VolumeNumber,
-				TotalVolumes: album.TotalVolumes,
-				Credits:      *trackCredits,
-				Lyrics:       trackLyrics,
-				Ext:          ext,
-			}
-			if err := embedTrackAttributes(wgctx, logger, trackFs.Path, attrs); nil != err {
-				return fmt.Errorf("embed track attributes: %w", err)
-			}
-
-			info := types.StoredTrack{
-				Track: types.Track{
+				attrs := TrackEmbeddedAttrs{
+					LeadArtist:   track.Artist,
+					Album:        track.AlbumTitle,
+					AlbumArtist:  album.Artist,
 					Artists:      track.Artists,
+					Copyright:    track.Copyright,
+					CoverPath:    trackFs.Cover.Path,
+					ISRC:         track.ISRC,
+					ReleaseDate:  album.ReleaseDate,
 					Title:        track.Title,
 					TrackNumber:  track.TrackNumber,
-					VolumeNumber: track.VolumeNumber,
-					Duration:     track.Duration,
+					TotalTracks:  album.TotalTracks,
 					Version:      track.Version,
-					CoverID:      track.CoverID,
+					VolumeNumber: track.VolumeNumber,
+					TotalVolumes: album.TotalVolumes,
+					Credits:      *trackCredits,
+					Lyrics:       trackLyrics,
 					Ext:          ext,
-					Quality:      quality,
-				},
-				AlbumTitle:  album.Title,
-				ReleaseDate: album.ReleaseDate,
-			}
-			if err := trackFs.InfoFile.Write(info); nil != err {
-				logger.Error().Err(err).Msg("Failed to write track info")
-				return fmt.Errorf("write track info: %v", err)
-			}
+				}
+				if err := embedTrackAttributes(wgctx, logger, trackFs.Path, attrs); nil != err {
+					return types.StoredTrack{}, fmt.Errorf("embed track attributes: %w", err)
+				}
 
-			return nil
+				return types.StoredTrack{
+					Track: types.Track{
+						Artists:      track.Artists,
+						Title:        track.Title,
+						TrackNumber:  track.TrackNumber,
+						VolumeNumber: track.VolumeNumber,
+						Duration:     track.Duration,
+						Version:      track.Version,
+						CoverID:      track.CoverID,
+						Ext:          ext,
+						Quality:      quality,
+					},
+					AlbumTitle:  album.Title,
+					ReleaseDate: album.ReleaseDate,
+				}, nil
+			})
 		})
 	}
 

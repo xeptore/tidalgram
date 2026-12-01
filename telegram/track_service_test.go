@@ -391,7 +391,7 @@ func TestSendTrackRefreshRetryOrdinaryError(t *testing.T) {
 	require.Equal(t, 1, sender.refreshes)
 }
 
-func TestSendTrackPanicsWhenRefreshedReferenceIsRejected(t *testing.T) {
+func TestSendTrackReturnsErrorWhenRefreshedReferenceIsRejected(t *testing.T) {
 	t.Parallel()
 
 	body := []byte("cached-audio")
@@ -407,10 +407,9 @@ func TestSendTrackPanicsWhenRefreshedReferenceIsRejected(t *testing.T) {
 	sender.refreshed = sampleDocument(7, []byte("fresh"))
 	svc := telegram.NewTrackService(zerolog.Nop(), newMemMetaCache(), docs, tracks, sender)
 
-	require.PanicsWithValue(t, "file_reference invalid immediately after refresh", func() {
-		err := svc.SendTrack(t.Context(), testPeer(), "123")
-		require.NoError(t, err)
-	})
+	err := svc.SendTrack(t.Context(), testPeer(), "123")
+	require.ErrorContains(t, err, "send refreshed Telegram document")
+	require.ErrorContains(t, err, "FILE_REFERENCE_INVALID")
 	require.Zero(t, sender.uploads)
 	require.Equal(t, 1, sender.refreshes)
 	require.Equal(t, 2, sender.sends)

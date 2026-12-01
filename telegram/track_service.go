@@ -136,7 +136,6 @@ func (s *TrackService) SendTrack(ctx context.Context, peer InputPeer, trackID st
 		return fmt.Errorf("hash track audio: %w", err)
 	}
 
-	cacheKey := TelegramAudioCacheKey(trackID, digest)
 	track := TrackUpload{
 		ID:        trackID,
 		AudioPath: audio.Path,
@@ -150,7 +149,7 @@ func (s *TrackService) SendTrack(ctx context.Context, peer InputPeer, trackID st
 	}
 	if !ok {
 		// The bot runs one download job at a time, so a miss here is not single-flighted.
-		return s.uploadAndRemember(ctx, logger, peer, track, cacheKey, digest)
+		return s.uploadAndRemember(ctx, logger, peer, track, digest)
 	}
 
 	err = s.sender.SendUploadedDocument(ctx, logger, peer, uploaded, track)
@@ -161,30 +160,14 @@ func (s *TrackService) SendTrack(ctx context.Context, peer InputPeer, trackID st
 		return fmt.Errorf("send cached Telegram document: %w", err)
 	}
 
-	refreshed, err := s.sender.RefreshUploadedDocument(ctx, logger, uploaded)
-	if nil != err {
-		if !s.sender.IsMessageNotAccessible(err) {
-			return fmt.Errorf("refresh Telegram document reference: %w", err)
-		}
-
-		return s.uploadAndRemember(ctx, logger, peer, track, cacheKey, digest)
+	refreshed, err := recoverUploadedDocument(ctx, logger, s.sender, s.docs, trackID, digest, uploaded)
+	if err != nil {
+		return err
 	}
-
-	if err := s.docs.PutUploadedDocument(trackID, digest, refreshed); nil != err {
-		logger.Warn().
-			Str("content_sha256", digest).
-			Str("cache_key", cacheKey).
-			Int64("telegram_document_id", refreshed.ID).
-			Int("telegram_message_id", refreshed.MessageID).
-			Err(err).
-			Msg("failed to cache uploaded Telegram document")
+	if refreshed == nil {
+		return s.uploadAndRemember(ctx, logger, peer, track, digest)
 	}
-
-	if err := s.sender.SendUploadedDocument(ctx, logger, peer, refreshed, track); nil != err {
-		if s.sender.IsFileReferenceError(err) {
-			panic("file_reference invalid immediately after refresh")
-		}
-
+	if err := s.sender.SendUploadedDocument(ctx, logger, peer, *refreshed, track); err != nil {
 		return fmt.Errorf("send refreshed Telegram document: %w", err)
 	}
 
@@ -196,7 +179,6 @@ func (s *TrackService) uploadAndRemember(
 	logger zerolog.Logger,
 	peer InputPeer,
 	track TrackUpload,
-	cacheKey string,
 	digest string,
 ) error {
 	uploaded, err := s.sender.UploadAndSend(ctx, logger, peer, track)
@@ -204,15 +186,43 @@ func (s *TrackService) uploadAndRemember(
 		return fmt.Errorf("upload track to Telegram: %w", err)
 	}
 
-	if err := s.docs.PutUploadedDocument(track.ID, digest, uploaded); nil != err {
+	rememberUploadedDocument(logger, s.docs, track.ID, digest, uploaded)
+	return nil
+}
+
+type documentRefresher interface {
+	RefreshUploadedDocument(context.Context, zerolog.Logger, UploadedDocument) (UploadedDocument, error)
+	IsMessageNotAccessible(error) bool
+}
+
+func recoverUploadedDocument(
+	ctx context.Context,
+	logger zerolog.Logger,
+	sender documentRefresher,
+	docs UploadedDocumentCache,
+	trackID, digest string,
+	uploaded UploadedDocument,
+) (*UploadedDocument, error) {
+	refreshed, err := sender.RefreshUploadedDocument(ctx, logger, uploaded)
+	if err != nil {
+		if sender.IsMessageNotAccessible(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("refresh Telegram document reference: %w", err)
+	}
+
+	rememberUploadedDocument(logger, docs, trackID, digest, refreshed)
+	return &refreshed, nil
+}
+
+func rememberUploadedDocument(logger zerolog.Logger, docs UploadedDocumentCache, trackID, digest string, doc UploadedDocument) {
+	if err := docs.PutUploadedDocument(trackID, digest, doc); err != nil {
 		logger.Warn().
 			Str("content_sha256", digest).
-			Str("cache_key", cacheKey).
-			Int64("telegram_document_id", uploaded.ID).
-			Int("telegram_message_id", uploaded.MessageID).
+			Str("cache_key", TelegramAudioCacheKey(trackID, digest)).
+			Int64("telegram_document_id", doc.ID).
+			Int("telegram_message_id", doc.MessageID).
 			Err(err).
 			Msg("failed to cache uploaded Telegram document")
 	}
-
-	return nil
 }

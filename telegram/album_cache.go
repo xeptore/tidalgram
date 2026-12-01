@@ -162,8 +162,10 @@ func (u *Uploader) sendAlbumTracks(
 		sharedCover = cover
 	}
 
+	typingCtx, cancelTyping := context.WithCancel(ctx)
+	defer cancelTyping()
 	typingWait := make(chan struct{})
-	go u.keepTyping(ctx, monitor, typingWait, logger)
+	go u.keepTyping(typingCtx, monitor, typingWait, logger)
 
 	if err := u.prepareAlbumSlots(ctx, logger, slots, sharedCover); nil != err {
 		return err
@@ -241,13 +243,7 @@ func (u *Uploader) dispatchAlbum(
 
 		updates, err = u.sendAlbumSlots(ctx, slots)
 		if nil != err {
-			if IsFileReferenceError(err) {
-				panic("file_reference invalid immediately after refresh")
-			}
-
-			logUnexpected(logger, err, "Failed to send album")
-
-			return err
+			return fmt.Errorf("send album after refreshing Telegram documents: %w", err)
 		}
 	}
 
@@ -268,12 +264,11 @@ func (u *Uploader) refreshAlbumSlots(
 		}
 
 		trackLogger := logger.With().Int("index", i).Str("track_id", slots[i].track.id).Logger()
-		refreshed, err := u.RefreshUploadedDocument(ctx, trackLogger, *slots[i].cached)
-		if nil != err {
-			if !IsMessageNotAccessible(err) {
-				return fmt.Errorf("refresh Telegram document reference: %w", err)
-			}
-
+		refreshed, err := recoverUploadedDocument(ctx, trackLogger, u, u.docCache, slots[i].track.id, slots[i].digest, *slots[i].cached)
+		if err != nil {
+			return err
+		}
+		if refreshed == nil {
 			var sharedCover tg.InputFileClass
 			if len(slots[i].track.coverPath) == 0 && nil != loadSharedCover {
 				sharedCover, err = loadSharedCover(ctx)
@@ -294,18 +289,7 @@ func (u *Uploader) refreshAlbumSlots(
 			continue
 		}
 
-		if err := u.docCache.PutUploadedDocument(slots[i].track.id, slots[i].digest, refreshed); nil != err {
-			trackLogger.Warn().
-				Str("content_sha256", slots[i].digest).
-				Str("cache_key", TelegramAudioCacheKey(slots[i].track.id, slots[i].digest)).
-				Int64("telegram_document_id", refreshed.ID).
-				Int("telegram_message_id", refreshed.MessageID).
-				Err(err).
-				Msg("failed to cache uploaded Telegram document")
-		}
-
-		doc := refreshed
-		slots[i].cached = &doc
+		slots[i].cached = refreshed
 		slots[i].media = u.cachedAlbumMedia(slots[i])
 		slots[i].cacheAfterSend = false
 	}
@@ -337,15 +321,7 @@ func (u *Uploader) rememberAlbumUploads(logger zerolog.Logger, slots []albumSlot
 			continue
 		}
 
-		if err := u.docCache.PutUploadedDocument(slots[i].track.id, slots[i].digest, doc); nil != err {
-			trackLogger.Warn().
-				Str("content_sha256", slots[i].digest).
-				Str("cache_key", TelegramAudioCacheKey(slots[i].track.id, slots[i].digest)).
-				Int64("telegram_document_id", doc.ID).
-				Int("telegram_message_id", doc.MessageID).
-				Err(err).
-				Msg("failed to cache uploaded Telegram document")
-		}
+		rememberUploadedDocument(trackLogger, u.docCache, slots[i].track.id, slots[i].digest, doc)
 	}
 }
 

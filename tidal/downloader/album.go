@@ -8,8 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
-	"strconv"
+	"slices"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -19,6 +18,7 @@ import (
 	"github.com/xeptore/tidalgram/httputil"
 	"github.com/xeptore/tidalgram/mathutil"
 	"github.com/xeptore/tidalgram/tidal/auth"
+	"github.com/xeptore/tidalgram/tidal/fs"
 	"github.com/xeptore/tidalgram/tidal/types"
 )
 
@@ -45,24 +45,26 @@ func (d *Downloader) album(ctx context.Context, logger zerolog.Logger, id string
 		return fmt.Errorf("get album meta: %w", err)
 	}
 
-	albumFs := d.dir.Album(id)
-	if exists, err := albumFs.Cover.AlreadyDownloaded(); nil != err {
-		logger.Error().Err(err).Msg("Failed to check if track cover file exists")
-		return fmt.Errorf("check if track cover file exists: %v", err)
-	} else if !exists {
-		coverBytes, err := d.getCover(ctx, logger, creds.Token, album.CoverID)
-		if nil != err {
-			return fmt.Errorf("get album cover: %w", err)
-		}
-		if err := albumFs.Cover.Write(coverBytes); nil != err {
-			logger.Error().Err(err).Msg("Failed to write album cover")
-			return fmt.Errorf("write album cover: %v", err)
-		}
-	}
-
-	volumes, err := d.getAlbumVolumes(ctx, logger, creds.Token, creds.CountryCode, id)
+	volumes, err := d.getAlbumVolumes(ctx, logger, creds.Token, creds.CountryCode, id, album.TotalVolumes)
 	if nil != err {
 		return fmt.Errorf("get album volumes: %w", err)
+	}
+
+	albumFs := d.dir.Album(id)
+	if slices.ContainsFunc(volumes, func(tracks []AlbumTrackMeta) bool { return len(tracks) > 0 }) {
+		if exists, err := albumFs.Cover.AlreadyDownloaded(); nil != err {
+			logger.Error().Err(err).Msg("Failed to check if track cover file exists")
+			return fmt.Errorf("check if track cover file exists: %v", err)
+		} else if !exists {
+			coverBytes, err := d.getCover(ctx, logger, creds.Token, album.CoverID)
+			if nil != err {
+				return fmt.Errorf("get album cover: %w", err)
+			}
+			if err := albumFs.Cover.Write(coverBytes); nil != err {
+				logger.Error().Err(err).Msg("Failed to write album cover")
+				return fmt.Errorf("write album cover: %v", err)
+			}
+		}
 	}
 
 	for _, volTracks := range volumes {
@@ -80,8 +82,13 @@ func (d *Downloader) album(ctx context.Context, logger zerolog.Logger, id string
 
 	for volIdx, tracks := range volumes {
 		volNum := volIdx + 1
+		seen := make(map[string]struct{}, len(tracks))
 		for trackIdx, track := range tracks {
 			albumVolumeTrackIDs[volIdx][trackIdx] = track.ID
+			if _, exists := seen[track.ID]; exists {
+				continue
+			}
+			seen[track.ID] = struct{}{}
 
 			wg.Go(func() (err error) {
 				select {
@@ -94,75 +101,54 @@ func (d *Downloader) album(ctx context.Context, logger zerolog.Logger, id string
 
 				trackFs := albumFs.Track(volNum, track.ID)
 
-				if exists, err := trackFs.AlreadyDownloaded(); nil != err {
-					logger.Error().Err(err).Msg("Failed to check if track file exists")
-					return fmt.Errorf("check if track file exists: %v", err)
-				} else if exists {
-					return nil
-				}
-				defer func() {
+				return fs.SaveTrack(trackFs.Path, trackFs.InfoFile, func() (types.StoredAlbumTrack, error) {
+					trackLyrics, err := d.downloadTrackLyrics(wgctx, logger, creds.Token, creds.CountryCode, track.ID)
 					if nil != err {
-						if removeErr := trackFs.Remove(); nil != removeErr {
-							if !errors.Is(removeErr, os.ErrNotExist) {
-								logger.Error().Err(removeErr).Msg("Failed to remove track file")
-								err = errors.Join(err, fmt.Errorf("remove track file: %v", removeErr))
-							}
-						}
+						return types.StoredAlbumTrack{}, fmt.Errorf("download track lyrics: %w", err)
 					}
-				}()
 
-				trackLyrics, err := d.downloadTrackLyrics(wgctx, logger, creds.Token, creds.CountryCode, track.ID)
-				if nil != err {
-					return fmt.Errorf("download track lyrics: %w", err)
-				}
+					ext, quality, err := d.downloadTrack(wgctx, logger, creds.Token, track.ID, trackFs.Path)
+					if nil != err {
+						return types.StoredAlbumTrack{}, fmt.Errorf("download track: %w", err)
+					}
 
-				ext, quality, err := d.downloadTrack(wgctx, logger, creds.Token, track.ID, trackFs.Path)
-				if nil != err {
-					return fmt.Errorf("download track: %w", err)
-				}
-
-				attrs := TrackEmbeddedAttrs{
-					LeadArtist:   track.Artist,
-					Album:        album.Title,
-					AlbumArtist:  album.Artist,
-					Artists:      track.Artists,
-					Copyright:    track.Copyright,
-					CoverPath:    albumFs.Cover.Path,
-					ISRC:         track.ISRC,
-					ReleaseDate:  album.ReleaseDate,
-					Title:        track.Title,
-					TrackNumber:  track.TrackNumber,
-					TotalTracks:  album.TotalTracks,
-					Version:      track.Version,
-					VolumeNumber: track.VolumeNumber,
-					TotalVolumes: album.TotalVolumes,
-					Credits:      track.Credits,
-					Lyrics:       trackLyrics,
-					Ext:          ext,
-				}
-				if err := embedTrackAttributes(wgctx, logger, trackFs.Path, attrs); nil != err {
-					return fmt.Errorf("embed track attributes: %w", err)
-				}
-
-				info := types.StoredAlbumTrack{
-					Track: types.Track{
+					attrs := TrackEmbeddedAttrs{
+						LeadArtist:   track.Artist,
+						Album:        album.Title,
+						AlbumArtist:  album.Artist,
 						Artists:      track.Artists,
+						Copyright:    track.Copyright,
+						CoverPath:    albumFs.Cover.Path,
+						ISRC:         track.ISRC,
+						ReleaseDate:  album.ReleaseDate,
 						Title:        track.Title,
 						TrackNumber:  track.TrackNumber,
-						VolumeNumber: track.VolumeNumber,
-						Duration:     track.Duration,
+						TotalTracks:  album.TotalTracks,
 						Version:      track.Version,
-						CoverID:      album.CoverID,
+						VolumeNumber: track.VolumeNumber,
+						TotalVolumes: album.TotalVolumes,
+						Credits:      track.Credits,
+						Lyrics:       trackLyrics,
 						Ext:          ext,
-						Quality:      quality,
-					},
-				}
-				if err := trackFs.InfoFile.Write(info); nil != err {
-					logger.Error().Err(err).Msg("Failed to write track info file")
-					return fmt.Errorf("write track info file: %v", err)
-				}
+					}
+					if err := embedTrackAttributes(wgctx, logger, trackFs.Path, attrs); nil != err {
+						return types.StoredAlbumTrack{}, fmt.Errorf("embed track attributes: %w", err)
+					}
 
-				return nil
+					return types.StoredAlbumTrack{
+						Track: types.Track{
+							Artists:      track.Artists,
+							Title:        track.Title,
+							TrackNumber:  track.TrackNumber,
+							VolumeNumber: track.VolumeNumber,
+							Duration:     track.Duration,
+							Version:      track.Version,
+							CoverID:      album.CoverID,
+							Ext:          ext,
+							Quality:      quality,
+						},
+					}, nil
+				})
 			})
 		}
 	}
@@ -190,134 +176,38 @@ func (d *Downloader) getAlbumVolumes(
 	accessToken,
 	countryCode string,
 	id string,
+	totalVolumes int,
 ) ([][]AlbumTrackMeta, error) {
-	var (
-		tracks              [][]AlbumTrackMeta
-		currentVolumeTracks []AlbumTrackMeta
-		currentVolume       = 1
-	)
-
-	for i := 0; ; i++ {
-		pageTracks, rem, err := d.albumTracksPage(ctx, logger, accessToken, countryCode, id, i)
-		if nil != err {
-			return nil, fmt.Errorf("get album tracks page: %w", err)
+	if totalVolumes < 0 {
+		return nil, fmt.Errorf("invalid number of album volumes: %d", totalVolumes)
+	}
+	volumes := make([][]AlbumTrackMeta, totalVolumes)
+	lastVolume := 1
+	err := d.walkTrackPages(ctx, logger, accessToken, countryCode, fmt.Sprintf(albumItemsCreditsAPIFormat, id), false, true, func(track ListTrackMeta, credits TrackCreditsResponse) error {
+		volume := track.VolumeNumber
+		if volume < lastVolume || volume > totalVolumes {
+			return fmt.Errorf("unexpected volume number: %d", volume)
 		}
-
-		for _, track := range pageTracks {
-			switch track.VolumeNumber {
-			case currentVolume:
-				currentVolumeTracks = append(currentVolumeTracks, track)
-			case currentVolume + 1:
-				tracks = append(tracks, currentVolumeTracks)
-				currentVolumeTracks = []AlbumTrackMeta{track}
-				currentVolume++
-			default:
-				return nil, fmt.Errorf("unexpected volume number: %d", track.VolumeNumber)
-			}
-		}
-
-		if rem == 0 {
-			break
-		}
+		volumes[volume-1] = append(volumes[volume-1], AlbumTrackMeta{
+			Artist:       track.Artist,
+			Artists:      track.Artists,
+			Duration:     track.Duration,
+			ID:           track.ID,
+			Title:        track.Title,
+			Copyright:    track.Copyright,
+			ISRC:         track.ISRC,
+			TrackNumber:  track.TrackNumber,
+			Version:      track.Version,
+			VolumeNumber: track.VolumeNumber,
+			Credits:      credits.toTrackCredits(),
+		})
+		lastVolume = volume
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-
-	tracks = append(tracks, currentVolumeTracks)
-
-	return tracks, nil
-}
-
-func (d *Downloader) albumTracksPage(
-	ctx context.Context,
-	logger zerolog.Logger,
-	accessToken,
-	countryCode string,
-	id string,
-	page int,
-) (ts []AlbumTrackMeta, rem int, err error) {
-	logger = logger.With().Str("album_id", id).Int("page", page).Logger()
-
-	albumURL, err := url.JoinPath(fmt.Sprintf(albumItemsCreditsAPIFormat, id))
-	if nil != err {
-		logger.Error().Err(err).Msg("Failed to join album tracks credits URL with id")
-		return nil, 0, fmt.Errorf("join album tracks credits URL with id: %v", err)
-	}
-
-	respBytes, err := d.getListPagedItems(ctx, logger, accessToken, countryCode, albumURL, page)
-	if nil != err {
-		return nil, 0, fmt.Errorf("get album paged items: %w", err)
-	}
-
-	var respBody struct {
-		TotalNumberOfItems int `json:"totalNumberOfItems"`
-		Items              []struct {
-			Type    string               `json:"type"`
-			Credits TrackCreditsResponse `json:"credits"`
-			Item    struct {
-				ID           int    `json:"id"`
-				StreamReady  bool   `json:"streamReady"`
-				TrackNumber  int    `json:"trackNumber"`
-				VolumeNumber int    `json:"volumeNumber"`
-				Title        string `json:"title"`
-				Copyright    string `json:"copyright"`
-				ISRC         string `json:"isrc"`
-				Duration     int    `json:"duration"`
-				Artist       struct {
-					Name string `json:"name"`
-				} `json:"artist"`
-				Artists []struct {
-					Name string `json:"name"`
-					Type string `json:"type"`
-				} `json:"artists"`
-				Album struct {
-					ID    int    `json:"id"`
-					Cover string `json:"cover"`
-				} `json:"album"`
-				Version *string `json:"version"`
-			} `json:"item"`
-		} `json:"items"`
-	}
-	if err := json.Unmarshal(respBytes, &respBody); nil != err {
-		logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to decode album items page response")
-		return nil, 0, fmt.Errorf("decode album items page response: %v", err)
-	}
-
-	thisPageItemsCount := len(respBody.Items)
-	if thisPageItemsCount == 0 {
-		return nil, 0, nil
-	}
-
-	for _, v := range respBody.Items {
-		if v.Type != pageItemTypeTrack || !v.Item.StreamReady {
-			continue
-		}
-
-		artists := make([]types.TrackArtist, len(v.Item.Artists))
-		for i, a := range v.Item.Artists {
-			switch a.Type {
-			case types.ArtistTypeMain, types.ArtistTypeFeatured:
-			default:
-				return nil, 0, fmt.Errorf("unexpected artist type: %s", a.Type)
-			}
-			artists[i] = types.TrackArtist{Name: a.Name, Type: a.Type}
-		}
-
-		t := AlbumTrackMeta{
-			Artist:       v.Item.Artist.Name,
-			Artists:      artists,
-			Duration:     v.Item.Duration,
-			ID:           strconv.Itoa(v.Item.ID),
-			Title:        v.Item.Title,
-			Copyright:    v.Item.Copyright,
-			ISRC:         v.Item.ISRC,
-			TrackNumber:  v.Item.TrackNumber,
-			Version:      v.Item.Version,
-			VolumeNumber: v.Item.VolumeNumber,
-			Credits:      v.Credits.toTrackCredits(),
-		}
-		ts = append(ts, t)
-	}
-
-	return ts, respBody.TotalNumberOfItems - (thisPageItemsCount + page*pageSize), nil
+	return volumes, nil
 }
 
 func (d *Downloader) getAlbumMeta(

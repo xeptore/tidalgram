@@ -47,18 +47,6 @@ type AlbumTrack struct {
 	InfoFile InfoFile[types.StoredAlbumTrack]
 }
 
-func (t AlbumTrack) AlreadyDownloaded() (bool, error) {
-	return fileExists(t.Path)
-}
-
-func (t AlbumTrack) Remove() error {
-	if err := os.Remove(t.Path); nil != err && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("remove album track: %v", err)
-	}
-
-	return nil
-}
-
 func (d DownloadsDir) Track(id string) Track {
 	trackPath := filepath.Join(d.path(), id)
 
@@ -208,15 +196,46 @@ type Track struct {
 	Cover    Cover
 }
 
-func (t Track) AlreadyDownloaded() (bool, error) {
-	return fileExists(t.Path)
-}
-
-func (t Track) Remove() error {
-	if err := os.Remove(t.Path); nil != err && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("remove single track: %v", err)
+// SaveTrack rebuilds incomplete downloads and publishes metadata after the audio is ready.
+func SaveTrack[T any](path string, info InfoFile[T], download func() (T, error)) (err error) {
+	stat, err := os.Lstat(path)
+	switch {
+	case err != nil && !errors.Is(err, os.ErrNotExist):
+		return fmt.Errorf("stat track audio: %w", err)
+	case err == nil && !stat.Mode().IsRegular():
+		return fmt.Errorf("track audio %q is not a regular file", path)
+	case err == nil && stat.Size() > 0:
+		if _, err := info.Read(); err == nil {
+			return nil
+		}
 	}
 
+	// A stale sidecar must not make newly created, partial audio look complete.
+	if err := os.Remove(info.Path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove stale track info: %w", err)
+	}
+
+	defer func() {
+		if err != nil {
+			if removeErr := os.Remove(path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+				err = errors.Join(err, fmt.Errorf("remove incomplete track audio: %w", removeErr))
+			}
+		}
+	}()
+	metadata, err := download()
+	if err != nil {
+		return err
+	}
+	stat, err = os.Lstat(path)
+	if err != nil {
+		return fmt.Errorf("stat downloaded track audio: %w", err)
+	}
+	if !stat.Mode().IsRegular() || stat.Size() == 0 {
+		return fmt.Errorf("downloaded track audio %q must be a nonempty regular file", path)
+	}
+	if err := info.Write(metadata); err != nil {
+		return fmt.Errorf("write track info: %w", err)
+	}
 	return nil
 }
 

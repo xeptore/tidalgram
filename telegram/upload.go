@@ -234,6 +234,7 @@ func (u *Uploader) Upload(
 	logger zerolog.Logger,
 	dir fs.DownloadsDir,
 	link types.Link,
+	notifyEmptyVolume func(int) error,
 ) (err error) {
 	defer func() {
 		if nil == err {
@@ -247,7 +248,7 @@ func (u *Uploader) Upload(
 	case types.LinkKindTrack:
 		return u.uploadTrack(ctx, logger, dir, link.ID)
 	case types.LinkKindAlbum:
-		return u.uploadAlbum(ctx, logger, dir, link.ID)
+		return u.uploadAlbum(ctx, logger, dir, link.ID, notifyEmptyVolume)
 	case types.LinkKindPlaylist:
 		return u.uploadPlaylist(ctx, logger, dir, link.ID)
 	case types.LinkKindMix:
@@ -275,353 +276,198 @@ func (u *Uploader) uploadAlbum(
 	logger zerolog.Logger,
 	dir fs.DownloadsDir,
 	id string,
-) (err error) {
-	if len(id) == 0 {
+	notifyEmptyVolume func(int) error,
+) error {
+	if id == "" {
 		return nil
 	}
-
-	albumFs := dir.Album(id)
-
-	info, err := albumFs.InfoFile.Read()
-	if nil != err {
-		return fmt.Errorf("read playlist info file: %v", err)
+	album := dir.Album(id)
+	info, err := album.InfoFile.Read()
+	if err != nil {
+		return fmt.Errorf("read album info: %w", err)
+	}
+	if len(info.VolumeTrackIDs) == 0 {
+		return errors.New("no stream-ready tracks for album")
 	}
 
-	coverStat, err := os.Lstat(albumFs.Cover.Path)
-	if nil != err {
-		return fmt.Errorf("stat album cover file: %v", err)
-	}
-	if !coverStat.Mode().IsRegular() {
-		return fmt.Errorf("album cover file %q is not a regular file", albumFs.Cover.Path)
-	}
-	if coverStat.Size() == 0 {
-		return errors.New("album cover file is empty")
-	}
-
-	var (
-		coverReady     bool
-		coverInputFile tg.InputFileClass
-	)
+	var cover tg.InputFileClass
 	loadCover := func(ctx context.Context) (tg.InputFileClass, error) {
-		if coverReady {
-			return coverInputFile, nil
+		if cover != nil {
+			return cover, nil
 		}
-
-		coverProgress := &progress.Cover{Size: coverStat.Size()}
-		coverMonitor := progress.NewCoverMonitor(coverProgress)
+		size, err := uploadFileSize(album.Cover.Path)
+		if err != nil {
+			return nil, fmt.Errorf("read album cover: %w", err)
+		}
+		coverProgress := &progress.Cover{Size: size}
+		typingCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
 		typingWait := make(chan struct{})
-		go u.keepTyping(ctx, coverMonitor, typingWait, logger)
+		go u.keepTyping(typingCtx, progress.NewCoverMonitor(coverProgress), typingWait, logger)
 
-		coverInputFile, err = u.newUploader().WithProgress(coverProgress).FromPath(ctx, albumFs.Cover.Path)
-		if nil != err {
-			return nil, fmt.Errorf("upload album track cover file: %w", err)
+		cover, err = u.newUploader().WithProgress(coverProgress).FromPath(ctx, album.Cover.Path)
+		if err != nil {
+			return nil, fmt.Errorf("upload album cover: %w", err)
 		}
-
 		select {
 		case <-typingWait:
+			return cover, nil
 		case <-ctx.Done():
 			return nil, fmt.Errorf("wait for typing: %w", ctx.Err())
 		}
-
-		coverReady = true
-
-		return coverInputFile, nil
 	}
 
-	for volIdx, trackIDs := range info.VolumeTrackIDs {
-		var (
-			volNum    = volIdx + 1
-			batchSize = mathutil.OptimalAlbumSize(len(trackIDs))
-			batches   = slices.Collect(slices.Chunk(trackIDs, batchSize))
-		)
-		for _, trackIDs := range batches {
-			monitor := progress.NewAlbumMonitor(len(trackIDs))
-			batch := make([]albumTrack, len(trackIDs))
-			for i, trackID := range trackIDs {
-				trackLogger := logger.With().Int("index", i).Str("track_id", trackID).Logger()
-
-				track := albumFs.Track(volNum, trackID)
-
-				trackStat, err := os.Lstat(track.Path)
-				if nil != err {
-					trackLogger.Error().Err(err).Msg("Failed to stat album track file")
-					return fmt.Errorf("stat album track file: %v", err)
-				}
-				if !trackStat.Mode().IsRegular() {
-					return fmt.Errorf("album track file %q is not a regular file", track.Path)
-				}
-				if trackStat.Size() == 0 {
-					return errors.New("album track file is empty")
-				}
-
-				trackInfo, err := track.InfoFile.Read()
-				if nil != err {
-					trackLogger.Error().Err(err).Msg("Failed to read album track info file")
-					return fmt.Errorf("read album track info file: %v", err)
-				}
-
-				trackProgress := &progress.Track{Size: trackStat.Size()}
-				monitor.Set(i, trackProgress)
-				batch[i] = albumTrack{
-					id:            trackID,
-					audioPath:     track.Path,
-					coverPath:     "",
-					filename:      trackInfo.UploadFilename(),
-					title:         trackInfo.Title,
-					performer:     types.JoinArtists(trackInfo.Artists),
-					duration:      trackInfo.Duration,
-					albumTitle:    info.Title,
-					releaseDate:   info.ReleaseDate,
-					quality:       trackInfo.Quality,
-					volumeNumber:  trackInfo.VolumeNumber,
-					trackNumber:   trackInfo.TrackNumber,
-					trackProgress: trackProgress,
-					coverProgress: nil,
-				}
+	for index, trackIDs := range info.VolumeTrackIDs {
+		volume := index + 1
+		if len(trackIDs) == 0 {
+			if err := notifyEmptyVolume(volume); err != nil {
+				return fmt.Errorf("report empty album volume %d: %w", volume, err)
 			}
-
-			if err := u.sendAlbumTracks(ctx, logger, batch, monitor, loadCover); nil != err {
-				return err
+			continue
+		}
+		loadTrack := func(id string) (albumTrack, error) {
+			track := album.Track(volume, id)
+			size, err := uploadFileSize(track.Path)
+			if err != nil {
+				return albumTrack{}, err
 			}
+			metadata, err := track.InfoFile.Read()
+			if err != nil {
+				return albumTrack{}, fmt.Errorf("read track info: %w", err)
+			}
+			stored := types.StoredTrack{
+				Track:       metadata.Track,
+				AlbumTitle:  info.Title,
+				ReleaseDate: info.ReleaseDate,
+			}
+			prepared := storedAlbumTrack(id, track.Path, "", &stored, &progress.Track{Size: size}, nil)
+			prepared.filename = metadata.UploadFilename()
+			return prepared, nil
+		}
+		if err := u.sendTrackBatches(ctx, logger, trackIDs, loadTrack, loadCover); err != nil {
+			return fmt.Errorf("send album volume %d: %w", volume, err)
 		}
 	}
-
 	return nil
 }
 
-func (u *Uploader) uploadMix(
-	ctx context.Context,
-	logger zerolog.Logger,
-	dir fs.DownloadsDir,
-	id string,
-) (err error) {
-	if len(id) == 0 {
+func (u *Uploader) uploadMix(ctx context.Context, logger zerolog.Logger, dir fs.DownloadsDir, id string) error {
+	if id == "" {
 		return nil
 	}
-
-	mixFs := dir.Mix(id)
-
-	info, err := mixFs.InfoFile.Read()
-	if nil != err {
-		return fmt.Errorf("read playlist info file: %v", err)
+	mix := dir.Mix(id)
+	info, err := mix.InfoFile.Read()
+	if err != nil {
+		return fmt.Errorf("read mix info: %w", err)
 	}
-
-	var (
-		batchSize = mathutil.OptimalAlbumSize(len(info.TrackIDs))
-		batches   = slices.Collect(slices.Chunk(info.TrackIDs, batchSize))
-	)
-	for _, trackIDs := range batches {
-		monitor := progress.NewBatchMonitor(len(trackIDs))
-		batch := make([]albumTrack, len(trackIDs))
-		for i, trackID := range trackIDs {
-			trackLogger := logger.With().Int("index", i).Str("track_id", trackID).Logger()
-
-			track := mixFs.Track(trackID)
-
-			trackStat, err := os.Lstat(track.Path)
-			if nil != err {
-				trackLogger.Error().Err(err).Msg("Failed to stat mix track file")
-				return fmt.Errorf("stat mix track file: %v", err)
-			}
-			if !trackStat.Mode().IsRegular() {
-				return fmt.Errorf("mix track file %q is not a regular file", track.Path)
-			}
-			if trackStat.Size() == 0 {
-				return errors.New("mix track file is empty")
-			}
-
-			coverStat, err := os.Lstat(track.Cover.Path)
-			if nil != err {
-				trackLogger.Error().Err(err).Msg("Failed to stat mix track cover file")
-				return fmt.Errorf("stat mix track cover file: %v", err)
-			}
-			if !coverStat.Mode().IsRegular() {
-				return fmt.Errorf("mix track cover file %q is not a regular file", track.Cover.Path)
-			}
-			if coverStat.Size() == 0 {
-				return errors.New("mix track cover file is empty")
-			}
-
-			trackInfo, err := track.InfoFile.Read()
-			if nil != err {
-				trackLogger.Error().Err(err).Msg("Failed to read mix track info file")
-				return fmt.Errorf("read mix track info file: %v", err)
-			}
-
-			trackProgress := &progress.Track{Size: trackStat.Size()}
-			coverProgress := &progress.Cover{Size: coverStat.Size()}
-			monitor.Set(i, trackProgress, coverProgress)
-			batch[i] = storedAlbumTrack(
-				trackID,
-				track.Path,
-				track.Cover.Path,
-				trackInfo,
-				trackProgress,
-				coverProgress,
-			)
-		}
-
-		if err := u.sendAlbumTracks(ctx, logger, batch, monitor, nil); nil != err {
-			return err
-		}
-	}
-
-	return nil
+	return u.sendStoredCollection(ctx, logger, "mix", info.TrackIDs, mix.Track)
 }
 
-func (u *Uploader) uploadArtistCredits(
-	ctx context.Context,
-	logger zerolog.Logger,
-	dir fs.DownloadsDir,
-	id string,
-) (err error) {
-	creditsFs := dir.ArtistCredits(id)
-	info, err := creditsFs.InfoFile.Read()
-	if nil != err {
-		return fmt.Errorf("read artist credits info file: %v", err)
+func (u *Uploader) uploadArtistCredits(ctx context.Context, logger zerolog.Logger, dir fs.DownloadsDir, id string) error {
+	credits := dir.ArtistCredits(id)
+	info, err := credits.InfoFile.Read()
+	if err != nil {
+		return fmt.Errorf("read artist credits info: %w", err)
 	}
-
-	var (
-		batchSize = mathutil.OptimalAlbumSize(len(info.TrackIDs))
-		batches   = slices.Collect(slices.Chunk(info.TrackIDs, batchSize))
-	)
-	for _, trackIDs := range batches {
-		monitor := progress.NewBatchMonitor(len(trackIDs))
-		batch := make([]albumTrack, len(trackIDs))
-		for i, trackID := range trackIDs {
-			trackLogger := logger.With().Int("index", i).Str("track_id", trackID).Logger()
-
-			track := creditsFs.Track(trackID)
-
-			trackStat, err := os.Lstat(track.Path)
-			if nil != err {
-				trackLogger.Error().Err(err).Msg("Failed to stat artist credits track file")
-				return fmt.Errorf("stat artist credits track file: %v", err)
-			}
-			if !trackStat.Mode().IsRegular() {
-				return fmt.Errorf("artist credits track file %q is not a regular file", track.Path)
-			}
-			if trackStat.Size() == 0 {
-				return errors.New("artist credits track file is empty")
-			}
-
-			coverStat, err := os.Lstat(track.Cover.Path)
-			if nil != err {
-				trackLogger.Error().Err(err).Msg("Failed to stat artist credits track cover file")
-				return fmt.Errorf("stat artist credits track cover file: %v", err)
-			}
-			if !coverStat.Mode().IsRegular() {
-				return fmt.Errorf("artist credits track cover file %q is not a regular file", track.Cover.Path)
-			}
-			if coverStat.Size() == 0 {
-				return errors.New("artist credits track cover file is empty")
-			}
-
-			trackInfo, err := track.InfoFile.Read()
-			if nil != err {
-				trackLogger.Error().Err(err).Msg("Failed to read artist credits track info file")
-				return fmt.Errorf("read artist credits track info file: %v", err)
-			}
-
-			trackProgress := &progress.Track{Size: trackStat.Size()}
-			coverProgress := &progress.Cover{Size: coverStat.Size()}
-			monitor.Set(i, trackProgress, coverProgress)
-			batch[i] = storedAlbumTrack(
-				trackID,
-				track.Path,
-				track.Cover.Path,
-				trackInfo,
-				trackProgress,
-				coverProgress,
-			)
-		}
-
-		if err := u.sendAlbumTracks(ctx, logger, batch, monitor, nil); nil != err {
-			return err
-		}
-	}
-
-	return nil
+	return u.sendStoredCollection(ctx, logger, "artist credits", info.TrackIDs, credits.Track)
 }
 
-func (u *Uploader) uploadPlaylist(
-	ctx context.Context,
-	logger zerolog.Logger,
-	dir fs.DownloadsDir,
-	id string,
-) (err error) {
-	if len(id) == 0 {
+func (u *Uploader) uploadPlaylist(ctx context.Context, logger zerolog.Logger, dir fs.DownloadsDir, id string) error {
+	if id == "" {
 		return nil
 	}
-
-	playlistFs := dir.Playlist(id)
-
-	info, err := playlistFs.InfoFile.Read()
-	if nil != err {
-		return fmt.Errorf("read playlist info file: %v", err)
+	playlist := dir.Playlist(id)
+	info, err := playlist.InfoFile.Read()
+	if err != nil {
+		return fmt.Errorf("read playlist info: %w", err)
 	}
+	return u.sendStoredCollection(ctx, logger, "playlist", info.TrackIDs, playlist.Track)
+}
 
-	var (
-		batchSize = mathutil.OptimalAlbumSize(len(info.TrackIDs))
-		batches   = slices.Collect(slices.Chunk(info.TrackIDs, batchSize))
-	)
-	for _, trackIDs := range batches {
-		monitor := progress.NewBatchMonitor(len(trackIDs))
-		batch := make([]albumTrack, len(trackIDs))
-		for i, trackID := range trackIDs {
-			trackLogger := logger.With().Int("index", i).Str("track_id", trackID).Logger()
+func (u *Uploader) sendStoredCollection(
+	ctx context.Context,
+	logger zerolog.Logger,
+	kind string,
+	trackIDs []string,
+	trackFile func(string) fs.Track,
+) error {
+	if len(trackIDs) == 0 {
+		return fmt.Errorf("no stream-ready tracks for %s", kind)
+	}
+	loadTrack := func(id string) (albumTrack, error) {
+		track := trackFile(id)
+		audioSize, err := uploadFileSize(track.Path)
+		if err != nil {
+			return albumTrack{}, err
+		}
+		coverSize, err := uploadFileSize(track.Cover.Path)
+		if err != nil {
+			return albumTrack{}, err
+		}
+		info, err := track.InfoFile.Read()
+		if err != nil {
+			return albumTrack{}, fmt.Errorf("read track info: %w", err)
+		}
+		return storedAlbumTrack(id, track.Path, track.Cover.Path, info,
+			&progress.Track{Size: audioSize}, &progress.Cover{Size: coverSize}), nil
+	}
+	return u.sendTrackBatches(ctx, logger, trackIDs, loadTrack, nil)
+}
 
-			track := playlistFs.Track(trackID)
-
-			trackStat, err := os.Lstat(track.Path)
-			if nil != err {
-				trackLogger.Error().Err(err).Msg("Failed to stat playlist track file")
-				return fmt.Errorf("stat playlist track file: %v", err)
+func (u *Uploader) sendTrackBatches(
+	ctx context.Context,
+	logger zerolog.Logger,
+	trackIDs []string,
+	loadTrack func(string) (albumTrack, error),
+	loadCover func(context.Context) (tg.InputFileClass, error),
+) error {
+	for ids := range slices.Chunk(trackIDs, mathutil.OptimalAlbumSize(len(trackIDs))) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		tracks := make([]albumTrack, len(ids))
+		for i, id := range ids {
+			track, err := loadTrack(id)
+			if err != nil {
+				return fmt.Errorf("prepare track %s: %w", id, err)
 			}
-			if !trackStat.Mode().IsRegular() {
-				return fmt.Errorf("playlist track file %q is not a regular file", track.Path)
-			}
-			if trackStat.Size() == 0 {
-				return errors.New("playlist track file is empty")
-			}
-
-			coverStat, err := os.Lstat(track.Cover.Path)
-			if nil != err {
-				trackLogger.Error().Err(err).Msg("Failed to stat playlist track cover file")
-				return fmt.Errorf("stat playlist track cover file: %v", err)
-			}
-			if !coverStat.Mode().IsRegular() {
-				return fmt.Errorf("playlist track cover file %q is not a regular file", track.Cover.Path)
-			}
-			if coverStat.Size() == 0 {
-				return errors.New("playlist track cover file is empty")
-			}
-
-			trackInfo, err := track.InfoFile.Read()
-			if nil != err {
-				trackLogger.Error().Err(err).Msg("Failed to read playlist track info file")
-				return fmt.Errorf("read track info file: %v", err)
-			}
-
-			trackProgress := &progress.Track{Size: trackStat.Size()}
-			coverProgress := &progress.Cover{Size: coverStat.Size()}
-			monitor.Set(i, trackProgress, coverProgress)
-			batch[i] = storedAlbumTrack(
-				trackID,
-				track.Path,
-				track.Cover.Path,
-				trackInfo,
-				trackProgress,
-				coverProgress,
-			)
+			tracks[i] = track
 		}
 
-		if err := u.sendAlbumTracks(ctx, logger, batch, monitor, nil); nil != err {
+		var monitor progress.Monitor
+		if loadCover != nil {
+			album := progress.NewAlbumMonitor(len(tracks))
+			for i, track := range tracks {
+				album.Set(i, track.trackProgress)
+			}
+			monitor = album
+		} else {
+			batch := progress.NewBatchMonitor(len(tracks))
+			for i, track := range tracks {
+				batch.Set(i, track.trackProgress, track.coverProgress)
+			}
+			monitor = batch
+		}
+
+		if err := u.sendAlbumTracks(ctx, logger, tracks, monitor, loadCover); err != nil {
 			return err
 		}
 	}
-
 	return nil
+}
+
+func uploadFileSize(path string) (int64, error) {
+	stat, err := os.Lstat(path)
+	if err != nil {
+		return 0, fmt.Errorf("stat upload file: %w", err)
+	}
+	if !stat.Mode().IsRegular() {
+		return 0, fmt.Errorf("upload file %q is not a regular file", path)
+	}
+	if stat.Size() == 0 {
+		return 0, fmt.Errorf("upload file %q is empty", path)
+	}
+	return stat.Size(), nil
 }
 
 func (u *Uploader) uploadTrack(ctx context.Context, logger zerolog.Logger, dir fs.DownloadsDir, id string) error {

@@ -80,7 +80,7 @@ func NewTidalURLHandler(
 		}
 		chatID := u.EffectiveMessage.Chat.Id
 
-		ctx, ok := worker.TryAcquireJob(ctx)
+		ctx, release, ok := worker.TryAcquireJob(ctx)
 		if !ok {
 			msg := "🈵 Another download is in progress. Try again later."
 			if _, err := b.SendMessage(chatID, msg, sendOpt); nil != err {
@@ -89,7 +89,7 @@ func NewTidalURLHandler(
 
 			return nil
 		}
-		defer worker.ReleaseJob()
+		defer release()
 
 		links := extractMessageLinks(u.EffectiveMessage)
 		if len(links) == 0 {
@@ -110,7 +110,22 @@ func NewTidalURLHandler(
 		}
 
 		for i, link := range links {
-			time.Sleep(time.Duration(i) * time.Second)
+			timer := time.NewTimer(time.Duration(i) * time.Second)
+			select {
+			case <-ctx.Done():
+			case <-timer.C:
+			}
+			timer.Stop()
+			if ctx.Err() != nil {
+				msg := "♿️ Bot is shutting down. Download was not completed. Try again after bot restart."
+				if errors.Is(context.Cause(ctx), ErrJobCanceled) {
+					msg = "⏹️ Download was canceled."
+				}
+				if _, err := b.SendMessage(chatID, msg, sendOpt); err != nil {
+					return fmt.Errorf("send message: %w", err)
+				}
+				return nil
+			}
 
 			msg := "🚧 Downloading " + link.Kind.String() + " `" + link.ID + "`..."
 			if _, err := b.SendMessage(chatID, msg, sendOpt); nil != err {
@@ -206,7 +221,11 @@ func NewTidalURLHandler(
 				return fmt.Errorf("send message: %w", err)
 			}
 
-			if err := up.Upload(ctx, logger, td.DownloadsDirFs, link); nil != err {
+			notifyEmptyVolume := func(volume int) error {
+				_, err := b.SendMessage(chatID, fmt.Sprintf("No stream-ready tracks for volume %d.", volume), sendOpt)
+				return err
+			}
+			if err := up.Upload(ctx, logger, td.DownloadsDirFs, link, notifyEmptyVolume); nil != err {
 				if errors.Is(err, context.DeadlineExceeded) {
 					msg := "⌛️ Upload request timed out. You might need to increase the timeout."
 					if _, err := b.SendMessage(chatID, msg, sendOpt); nil != err {
@@ -313,7 +332,9 @@ func NewCancelCommandHandler(ctx context.Context, worker *Worker) handlers.Respo
 		}
 		chatID := u.EffectiveMessage.Chat.Id
 
-		worker.CancelJob()
+		if !worker.CancelJob() {
+			return nil
+		}
 
 		if _, err := b.SendMessage(chatID, "Cancel request sent.", sendOpt); nil != err {
 			return fmt.Errorf("send message: %w", err)

@@ -111,14 +111,14 @@ func (d *Downloader) getListPagedItems(
 	accessToken string,
 	countryCode string,
 	itemsURL string,
-	page int,
+	offset int,
 ) ([]byte, error) {
 	logger = logger.With().Str("items_url", itemsURL).Logger()
 
 	reqParams := make(url.Values, 3)
 	reqParams.Add("countryCode", countryCode)
 	reqParams.Add("limit", strconv.Itoa(pageSize))
-	reqParams.Add("offset", strconv.Itoa(page*pageSize))
+	reqParams.Add("offset", strconv.Itoa(offset))
 
 	reqURL, err := url.Parse(itemsURL)
 	if nil != err {
