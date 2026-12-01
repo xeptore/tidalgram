@@ -3,6 +3,10 @@ version: "3"
 vars:
   VERSION: 19
   GOLANGCI_LINT_VERSION: v2.14.0
+  GOCONDENSE_VERSION: v0.4.3
+  UNCONVERT_VERSION: v0.0.0-20261020133855-975dd2843474
+  MODERNIZE_VERSION: v0.53.0
+  GOVULNCHECK_VERSION: v1.10.0
 
 tasks:
   version:
@@ -72,6 +76,39 @@ tasks:
       - task: install-linter
     cmds:
       - ./tools/golangci-lint fmt ./...
+
+  format:
+    desc: Format Go code and condense function signatures
+    cmds:
+      - task: fmt
+      - task: condense
+
+  condense:
+    desc: Condense Go function signatures to at most 100 characters where possible
+    cmds:
+      - go run github.com/abemedia/gocondense/cmd/gocondense@{{.GOCONDENSE_VERSION}} --max-len 100 ./...
+
+  unconvert:
+    desc: Remove unnecessary Go type conversions
+    cmds:
+      - go run github.com/mdempsky/unconvert@{{.UNCONVERT_VERSION}} -apply ./...
+
+  modernize:
+    desc: Apply Go modernization fixes
+    cmds:
+      - go run golang.org/x/tools/go/analysis/passes/modernize/cmd/modernize@{{.MODERNIZE_VERSION}} -fix ./...
+
+  vulncheck:
+    desc: Scan Go source packages for known vulnerabilities
+    cmds:
+      - go run golang.org/x/vuln/cmd/govulncheck@{{.GOVULNCHECK_VERSION}} ./...
+
+  vulncheck-binary:
+    desc: Build and scan the Tidalgram binary for known vulnerabilities
+    deps:
+      - task: build
+    cmds:
+      - go run golang.org/x/vuln/cmd/govulncheck@{{.GOVULNCHECK_VERSION}} -mode=binary ./bin/tidalgram
 
   tidy:
     cmds:
