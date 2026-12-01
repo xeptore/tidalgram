@@ -46,7 +46,7 @@ type TrackMeta struct {
 
 func (d *Downloader) track(ctx context.Context, logger zerolog.Logger, id string) (err error) {
 	creds := d.auth.Credentials()
-	track, err := getTrackMeta(ctx, logger, creds.Token, creds.CountryCode, id)
+	track, err := d.getTrackMeta(ctx, logger, creds.Token, creds.CountryCode, id)
 	if nil != err {
 		return fmt.Errorf("get track meta: %w", err)
 	}
@@ -149,7 +149,7 @@ func (d *Downloader) track(ctx context.Context, logger zerolog.Logger, id string
 	return nil
 }
 
-func getTrackMeta(
+func (d *Downloader) getTrackMeta(
 	ctx context.Context,
 	logger zerolog.Logger,
 	accessToken string,
@@ -173,7 +173,7 @@ func getTrackMeta(
 	req.Header.Add("Accept", "application/json")
 	req.Header.Add("Authorization", "Bearer "+accessToken)
 
-	client := http.Client{Timeout: 5 * time.Second} //nolint:exhaustruct_v5
+	client := http.Client{Transport: d.transport, Timeout: 5 * time.Second} //nolint:exhaustruct_v5
 	resp, err := client.Do(req)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to send get track info request")
@@ -325,7 +325,7 @@ func (d *Downloader) downloadTrack(
 
 	time.Sleep(ratelimit.TrackDownloadSleepMS())
 
-	if err := stream.saveTo(ctx, logger, accessToken, fileName); nil != err {
+	if err := stream.saveTo(ctx, logger, d.transport, accessToken, fileName); nil != err {
 		return "", "", fmt.Errorf("download track: %w", err)
 	}
 
@@ -408,7 +408,8 @@ func (d *Downloader) fetchTrackCreditsPage(
 	req.Header.Add("Authorization", "Bearer "+accessToken)
 
 	client := http.Client{ //nolint:exhaustruct_v5
-		Timeout: time.Duration(d.conf.Timeouts.GetTrackCredits) * time.Second,
+		Transport: d.transport,
+		Timeout:   time.Duration(d.conf.Timeouts.GetTrackCredits) * time.Second,
 	}
 	resp, err := client.Do(req)
 	if nil != err {
@@ -648,7 +649,8 @@ func (d *Downloader) downloadTrackLyrics(
 	req.Header.Add("Authorization", "Bearer "+accessToken)
 
 	client := http.Client{ //nolint:exhaustruct_v5
-		Timeout: time.Duration(d.conf.Timeouts.GetTrackLyrics) * time.Second,
+		Transport: d.transport,
+		Timeout:   time.Duration(d.conf.Timeouts.GetTrackLyrics) * time.Second,
 	}
 	resp, err := client.Do(req)
 	if nil != err {

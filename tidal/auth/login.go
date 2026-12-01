@@ -24,7 +24,7 @@ type LoginLink struct {
 }
 
 func (a *Auth) InitiateLoginFlow(ctx context.Context, logger zerolog.Logger) (*LoginLink, <-chan error, error) {
-	res, err := issueAuthorizationRequest(ctx, logger)
+	res, err := a.issueAuthorizationRequest(ctx, logger)
 	if nil != err {
 		return nil, nil, fmt.Errorf("issue authorization request: %w", err)
 	}
@@ -56,7 +56,7 @@ func (a *Auth) InitiateLoginFlow(ctx context.Context, logger zerolog.Logger) (*L
 
 				panic("unexpected context error in initiate login flow")
 			case <-ticker.C:
-				creds, err := res.poll(ctx, logger)
+				creds, err := a.poll(ctx, logger, res)
 				if nil != err {
 					if errors.Is(err, ErrUnauthorized) {
 						continue waitloop
@@ -115,7 +115,7 @@ type authorizationResponse struct {
 	Interval   int
 }
 
-func issueAuthorizationRequest(ctx context.Context, logger zerolog.Logger) (out *authorizationResponse, err error) {
+func (a *Auth) issueAuthorizationRequest(ctx context.Context, logger zerolog.Logger) (out *authorizationResponse, err error) {
 	reqURL, err := url.JoinPath(baseURL, "/device_authorization")
 	must.Be(nil == err, "device authorization URL must be a valid URL")
 
@@ -133,7 +133,7 @@ func issueAuthorizationRequest(ctx context.Context, logger zerolog.Logger) (out 
 	req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Add("Accept", "application/json")
 
-	client := http.Client{Timeout: 5 * time.Second} //nolint:exhaustruct_v5
+	client := http.Client{Transport: a.transport, Timeout: 5 * time.Second} //nolint:exhaustruct_v5
 	resp, err := client.Do(req)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to issue device authorization request")
@@ -195,7 +195,7 @@ func issueAuthorizationRequest(ctx context.Context, logger zerolog.Logger) (out 
 	}, nil
 }
 
-func (r *authorizationResponse) poll(ctx context.Context, logger zerolog.Logger) (*Credentials, error) {
+func (a *Auth) poll(ctx context.Context, logger zerolog.Logger, r *authorizationResponse) (*Credentials, error) {
 	reqURL, err := url.JoinPath(baseURL, "/token")
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to join token URL")
@@ -222,7 +222,7 @@ func (r *authorizationResponse) poll(ctx context.Context, logger zerolog.Logger)
 		"Basic "+base64.StdEncoding.Strict().EncodeToString([]byte(clientID+":"+clientSecret)),
 	)
 
-	client := http.Client{Timeout: 10 * time.Second} //nolint:exhaustruct_v5
+	client := http.Client{Transport: a.transport, Timeout: 10 * time.Second} //nolint:exhaustruct_v5
 	resp, err := client.Do(req)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to issue token request")
@@ -304,7 +304,7 @@ func (r *authorizationResponse) poll(ctx context.Context, logger zerolog.Logger)
 		return nil, fmt.Errorf("extract expires at from access token: %w", err)
 	}
 
-	me, err := getMe(ctx, logger, respBody.AccessToken)
+	me, err := a.getMe(ctx, logger, respBody.AccessToken)
 	if nil != err {
 		return nil, fmt.Errorf("get me: %w", err)
 	}
@@ -321,7 +321,7 @@ type Me struct {
 	CountryCode string
 }
 
-func getMe(ctx context.Context, logger zerolog.Logger, token string) (*Me, error) {
+func (a *Auth) getMe(ctx context.Context, logger zerolog.Logger, token string) (*Me, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, meURL, nil)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to create me request")
@@ -331,7 +331,7 @@ func getMe(ctx context.Context, logger zerolog.Logger, token string) (*Me, error
 	req.Header.Add("Authorization", "Bearer "+token)
 	req.Header.Add("Accept", "application/json")
 
-	client := http.Client{Timeout: 5 * time.Second} //nolint:exhaustruct_v5
+	client := http.Client{Transport: a.transport, Timeout: 5 * time.Second} //nolint:exhaustruct_v5
 	resp, err := client.Do(req)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to send me request")

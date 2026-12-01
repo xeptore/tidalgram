@@ -199,7 +199,8 @@ func (d *Downloader) getPlaylistMeta(
 	req.Header.Add("Authorization", "Bearer "+accessToken)
 
 	client := http.Client{ //nolint:exhaustruct_v5
-		Timeout: time.Duration(d.conf.Timeouts.GetPlaylistInfo) * time.Second,
+		Transport: d.transport,
+		Timeout:   time.Duration(d.conf.Timeouts.GetPlaylistInfo) * time.Second,
 	}
 	resp, err := client.Do(req)
 	if nil != err {

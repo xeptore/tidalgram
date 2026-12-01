@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/xeptore/tidalgram/cache"
 	"github.com/xeptore/tidalgram/config"
+	"github.com/xeptore/tidalgram/httputil"
 	"github.com/xeptore/tidalgram/must"
 	"github.com/xeptore/tidalgram/tidal/auth"
 	"github.com/xeptore/tidalgram/tidal/downloader"
@@ -27,7 +29,12 @@ type Client struct {
 }
 
 func NewClient(logger zerolog.Logger, credsDir, dlDir string, conf config.Tidal) (*Client, error) {
-	a, err := auth.New(logger, credsDir)
+	transport := http.DefaultTransport
+	if proxyURL := conf.Proxy.URL(); proxyURL != nil {
+		transport = httputil.NewTransport(http.ProxyURL(proxyURL))
+	}
+
+	a, err := auth.New(logger, credsDir, transport)
 	if nil != err {
 		return nil, fmt.Errorf("create auth: %v", err)
 	}
@@ -35,7 +42,7 @@ func NewClient(logger zerolog.Logger, credsDir, dlDir string, conf config.Tidal)
 	var (
 		c       = cache.New()
 		dlDirFs = fs.DownloadsDirFrom(dlDir)
-		dl      = downloader.NewDownloader(dlDirFs, conf.Downloader, a, c)
+		dl      = downloader.NewDownloader(dlDirFs, conf.Downloader, a, c, transport)
 	)
 
 	return &Client{

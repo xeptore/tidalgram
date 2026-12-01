@@ -40,6 +40,15 @@ log:
   format: pretty
 
 tidal:
+  # OPTIONAL
+  # SOCKS5 proxy for TIDAL authentication, API requests, and downloads
+  # Set both host and port to enable it
+  proxy:
+    host: ""
+    port: 0
+    username: ""
+    password: ""
+
   downloader:
     # Download timeout durations in seconds
     timeouts:

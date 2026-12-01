@@ -61,10 +61,11 @@ type ListTrackMeta struct {
 }
 
 type Downloader struct {
-	dir   fs.DownloadsDir
-	auth  *auth.Auth
-	conf  config.TidalDownloader
-	cache *cache.Cache
+	transport http.RoundTripper
+	dir       fs.DownloadsDir
+	auth      *auth.Auth
+	conf      config.TidalDownloader
+	cache     *cache.Cache
 }
 
 func NewDownloader(
@@ -72,12 +73,14 @@ func NewDownloader(
 	conf config.TidalDownloader,
 	auth *auth.Auth,
 	cache *cache.Cache,
+	transport http.RoundTripper,
 ) *Downloader {
 	return &Downloader{
-		dir:   dir,
-		conf:  conf,
-		auth:  auth,
-		cache: cache,
+		transport: transport,
+		dir:       dir,
+		conf:      conf,
+		auth:      auth,
+		cache:     cache,
 	}
 }
 
@@ -144,7 +147,8 @@ func (d *Downloader) httpGet(
 	req.Header.Add("Accept", "application/json")
 
 	client := http.Client{ //nolint:exhaustruct_v5
-		Timeout: time.Duration(d.conf.Timeouts.GetPagedTracks) * time.Second,
+		Transport: d.transport,
+		Timeout:   time.Duration(d.conf.Timeouts.GetPagedTracks) * time.Second,
 	}
 	resp, err := client.Do(req)
 	if nil != err {

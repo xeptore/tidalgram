@@ -28,10 +28,11 @@ type VndTrackStream struct {
 func (v *VndTrackStream) saveTo(
 	ctx context.Context,
 	logger zerolog.Logger,
+	transport http.RoundTripper,
 	accessToken string,
 	fileName string,
 ) (err error) {
-	fileSize, err := v.fileSize(ctx, logger, accessToken)
+	fileSize, err := v.fileSize(ctx, logger, transport, accessToken)
 	if nil != err {
 		return fmt.Errorf("unexpected error while getting track file size: %w", err)
 	}
@@ -73,7 +74,7 @@ func (v *VndTrackStream) saveTo(
 				}
 			}()
 
-			if err := v.downloadChunkRange(wgctx, logger, accessToken, start, end, f); nil != err {
+			if err := v.downloadChunkRange(wgctx, logger, transport, accessToken, start, end, f); nil != err {
 				return fmt.Errorf("download track chunk %d: %w", i, err)
 			}
 
@@ -122,6 +123,7 @@ func (v *VndTrackStream) saveTo(
 func (v *VndTrackStream) fileSize(
 	ctx context.Context,
 	logger zerolog.Logger,
+	transport http.RoundTripper,
 	accessToken string,
 ) (size int, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, v.URL, nil)
@@ -132,7 +134,7 @@ func (v *VndTrackStream) fileSize(
 
 	req.Header.Add("Authorization", "Bearer "+accessToken)
 
-	client := http.Client{Timeout: v.GetTrackFileSizeTimeout} //nolint:exhaustruct_v5
+	client := http.Client{Transport: transport, Timeout: v.GetTrackFileSizeTimeout} //nolint:exhaustruct_v5
 	resp, err := client.Do(req)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to send get track file size request")
@@ -239,6 +241,7 @@ type VNDManifest struct {
 func (v *VndTrackStream) downloadChunkRange(
 	ctx context.Context,
 	logger zerolog.Logger,
+	transport http.RoundTripper,
 	accessToken string,
 	start, end int,
 	f *os.File,
@@ -252,7 +255,7 @@ func (v *VndTrackStream) downloadChunkRange(
 	req.Header.Add("Authorization", "Bearer "+accessToken)
 	req.Header.Add("Range", fmt.Sprintf("bytes=%d-%d", start, end))
 
-	client := http.Client{Timeout: v.DownloadTimeout} //nolint:exhaustruct_v5
+	client := http.Client{Transport: transport, Timeout: v.DownloadTimeout} //nolint:exhaustruct_v5
 	resp, err := client.Do(req)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to send track chunk download request")

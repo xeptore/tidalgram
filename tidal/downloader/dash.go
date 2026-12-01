@@ -28,6 +28,7 @@ type DashTrackStream struct {
 func (d *DashTrackStream) saveTo(
 	ctx context.Context,
 	logger zerolog.Logger,
+	transport http.RoundTripper,
 	accessToken string,
 	fileName string,
 ) (err error) {
@@ -47,7 +48,7 @@ func (d *DashTrackStream) saveTo(
 
 			logger := logger.With().Int("chunk_index", i).Logger()
 
-			if err := d.downloadChunk(wgctx, logger, accessToken, fileName, i); nil != err {
+			if err := d.downloadChunk(wgctx, logger, transport, accessToken, fileName, i); nil != err {
 				return fmt.Errorf("download track chunk: %w", err)
 			}
 
@@ -129,6 +130,7 @@ func writeChunkToTrackFile(f *os.File, logger zerolog.Logger, chunkFileName stri
 func (d *DashTrackStream) downloadChunk(
 	ctx context.Context,
 	logger zerolog.Logger,
+	transport http.RoundTripper,
 	accessToken string,
 	fileName string,
 	idx int,
@@ -166,7 +168,7 @@ func (d *DashTrackStream) downloadChunk(
 			strconv.Itoa(i),
 			1,
 		)
-		if err := d.downloadSegment(ctx, logger, accessToken, link, f); nil != err {
+		if err := d.downloadSegment(ctx, logger, transport, accessToken, link, f); nil != err {
 			return fmt.Errorf("download track segment: %w", err)
 		}
 	}
@@ -177,6 +179,7 @@ func (d *DashTrackStream) downloadChunk(
 func (d *DashTrackStream) downloadSegment(
 	ctx context.Context,
 	logger zerolog.Logger,
+	transport http.RoundTripper,
 	accessToken string,
 	link string,
 	f *os.File,
@@ -189,7 +192,7 @@ func (d *DashTrackStream) downloadSegment(
 
 	req.Header.Add("Authorization", "Bearer "+accessToken)
 
-	client := http.Client{Timeout: d.DownloadTimeout} //nolint:exhaustruct_v5
+	client := http.Client{Transport: transport, Timeout: d.DownloadTimeout} //nolint:exhaustruct_v5
 	resp, err := client.Do(req)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to send track segment download request")

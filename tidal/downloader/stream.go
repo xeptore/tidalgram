@@ -21,7 +21,7 @@ import (
 )
 
 type Stream interface {
-	saveTo(ctx context.Context, logger zerolog.Logger, accessToken string, fileName string) error
+	saveTo(ctx context.Context, logger zerolog.Logger, transport http.RoundTripper, accessToken string, fileName string) error
 }
 
 func (d *Downloader) getStream(
@@ -58,7 +58,8 @@ func (d *Downloader) getStream(
 	req.Header.Add("Authorization", "Bearer "+accessToken)
 
 	client := http.Client{ //nolint:exhaustruct_v5
-		Timeout: time.Duration(d.conf.Timeouts.GetStreamURLs) * time.Second,
+		Transport: d.transport,
+		Timeout:   time.Duration(d.conf.Timeouts.GetStreamURLs) * time.Second,
 	}
 	resp, err := client.Do(req)
 	if nil != err {

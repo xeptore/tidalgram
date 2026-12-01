@@ -374,7 +374,8 @@ func (d *Downloader) downloadAlbumMeta(
 	req.Header.Add("Accept", "application/json")
 
 	client := http.Client{ //nolint:exhaustruct_v5
-		Timeout: time.Duration(d.conf.Timeouts.GetAlbumInfo) * time.Second,
+		Transport: d.transport,
+		Timeout:   time.Duration(d.conf.Timeouts.GetAlbumInfo) * time.Second,
 	}
 	resp, err := client.Do(req)
 	if nil != err {

@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -19,6 +17,7 @@ import (
 
 	"github.com/xeptore/tidalgram/config"
 	"github.com/xeptore/tidalgram/constant"
+	"github.com/xeptore/tidalgram/httputil"
 	"github.com/xeptore/tidalgram/telegram"
 	"github.com/xeptore/tidalgram/tidal"
 	"github.com/xeptore/tidalgram/tidal/types"
@@ -62,16 +61,9 @@ func (a *Account) ToDict() *zerolog.Event {
 }
 
 func New(ctx context.Context, logger zerolog.Logger, conf config.Bot) (*Bot, error) {
-	proxy := func(*http.Request) (*url.URL, error) { return nil, nil }
-	if len(conf.Proxy.Host) > 0 && conf.Proxy.Port > 0 {
-		proxy = func(_ *http.Request) (*url.URL, error) {
-			return url.Parse("socks5://" + net.JoinHostPort(conf.Proxy.Host, strconv.Itoa(conf.Proxy.Port)))
-		}
-	}
-
 	b, err := gotgbot.NewBot(conf.Token, &gotgbot.BotOpts{ //nolint:exhaustruct_v5
 		BotClient: &gotgbot.BaseBotClient{
-			Client:             NewHTTPClient(proxy),
+			Client:             NewHTTPClient(http.ProxyURL(conf.Proxy.URL())),
 			UseTestEnvironment: false,
 			DefaultRequestOpts: &gotgbot.RequestOpts{
 				Timeout:        10 * time.Minute,
@@ -125,15 +117,7 @@ func fillAccount(b *gotgbot.Bot) Account {
 }
 
 func NewHTTPClient(proxy func(*http.Request) (*url.URL, error)) http.Client {
-	defaultTransport, ok := http.DefaultTransport.(*http.Transport)
-	if !ok {
-		panic("default transport is not a *http.Transport")
-	}
-
-	transport := defaultTransport.Clone()
-	transport.Proxy = proxy
-
-	return http.Client{Transport: transport} //nolint:exhaustruct_v5
+	return http.Client{Transport: httputil.NewTransport(proxy)} //nolint:exhaustruct_v5
 }
 
 func (b *Bot) Start(ctx context.Context) error {
@@ -252,10 +236,9 @@ type APIBot struct {
 }
 
 func NewAPI(ctx context.Context, logger zerolog.Logger, conf config.Bot) (*APIBot, error) {
-	proxy := func(*http.Request) (*url.URL, error) { return nil, nil }
 	b, err := gotgbot.NewBot(conf.Token, &gotgbot.BotOpts{ //nolint:exhaustruct_v5
 		BotClient: &gotgbot.BaseBotClient{ //nolint:exhaustruct_v5
-			Client: NewHTTPClient(proxy),
+			Client: NewHTTPClient(http.ProxyURL(conf.Proxy.URL())),
 		},
 	})
 	if nil != err {

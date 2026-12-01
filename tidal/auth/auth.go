@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -30,6 +31,7 @@ var (
 )
 
 type Auth struct {
+	transport   http.RoundTripper
 	authFile    fs.AuthFile
 	credentials atomic.Pointer[Credentials]
 }
@@ -41,7 +43,7 @@ type Credentials struct {
 	ExpiresAt    time.Time
 }
 
-func New(logger zerolog.Logger, dir string) (*Auth, error) {
+func New(logger zerolog.Logger, dir string, transport http.RoundTripper) (*Auth, error) {
 	authFile := fs.AuthFileFrom(dir, tokenFileName)
 	content, err := authFile.Read()
 	if nil != err {
@@ -68,6 +70,7 @@ func New(logger zerolog.Logger, dir string) (*Auth, error) {
 	}
 
 	a := &Auth{
+		transport:   transport,
 		credentials: atomic.Pointer[Credentials]{},
 		authFile:    authFile,
 	}

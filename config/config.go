@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -96,14 +99,16 @@ func (b *Bot) setDefaults() {
 	b.Proxy.setDefaults()
 }
 
-type BotProxy struct {
+type BotProxy = SOCKS5Proxy
+
+type SOCKS5Proxy struct {
 	Host     string `yaml:"host"`
 	Port     int    `yaml:"port"`
 	Username string `yaml:"username"`
 	Password string `yaml:"password"`
 }
 
-func (bp *BotProxy) ToDict() *zerolog.Event {
+func (bp *SOCKS5Proxy) ToDict() *zerolog.Event {
 	return zerolog.
 		Dict().
 		Str("host", bp.Host).
@@ -112,9 +117,25 @@ func (bp *BotProxy) ToDict() *zerolog.Event {
 		Str("password", redact.String(bp.Password))
 }
 
-func (bp *BotProxy) setDefaults() {}
+func (bp *SOCKS5Proxy) URL() *url.URL {
+	if bp.Host == "" || bp.Port <= 0 {
+		return nil
+	}
 
-func (bp *BotProxy) validate() error {
+	proxyURL := &url.URL{
+		Scheme: "socks5",
+		Host:   net.JoinHostPort(bp.Host, strconv.Itoa(bp.Port)),
+	} //nolint:exhaustruct_v5
+	if bp.Username != "" || bp.Password != "" {
+		proxyURL.User = url.UserPassword(bp.Username, bp.Password)
+	}
+
+	return proxyURL
+}
+
+func (bp *SOCKS5Proxy) setDefaults() {}
+
+func (bp *SOCKS5Proxy) validate() error {
 	if len(bp.Host) > 0 {
 		if bp.Port == 0 {
 			return errors.New("port is required if host is set")
@@ -212,12 +233,14 @@ func (l *Log) validate() error {
 }
 
 type Tidal struct {
+	Proxy      SOCKS5Proxy     `yaml:"proxy"`
 	Downloader TidalDownloader `yaml:"downloader"`
 }
 
 func (t *Tidal) ToDict() *zerolog.Event {
 	return zerolog.
 		Dict().
+		Dict("proxy", t.Proxy.ToDict()).
 		Dict("downloader", t.Downloader.ToDict())
 }
 
@@ -226,6 +249,10 @@ func (t *Tidal) setDefaults() {
 }
 
 func (t *Tidal) validate() error {
+	if err := t.Proxy.validate(); err != nil {
+		return fmt.Errorf("proxy config validation: %w", err)
+	}
+
 	if err := t.Downloader.validate(); nil != err {
 		return fmt.Errorf("downloader config validation: %v", err)
 	}
