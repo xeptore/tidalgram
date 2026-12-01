@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 
@@ -37,16 +38,29 @@ func (v *VndTrackStream) saveTo(
 		return fmt.Errorf("unexpected error while getting track file size: %w", err)
 	}
 
+	chunks, err := os.MkdirTemp(filepath.Dir(fileName), ".tidal-chunks-*")
+	if nil != err {
+		return fmt.Errorf("create track chunk directory: %w", err)
+	}
+	defer func() {
+		if removeErr := os.RemoveAll(chunks); nil != removeErr {
+			err = errors.Join(err, fmt.Errorf("remove track chunk directory: %w", removeErr))
+		}
+	}()
+	chunkPrefix := filepath.Join(chunks, "track")
+
 	wg, wgctx := errgroup.WithContext(ctx)
-	wg.SetLimit(v.VNDTrackPartsConcurrency)
+	wg.SetLimit(max(1, v.VNDTrackPartsConcurrency))
 
 	numChunks := mathutil.DivCeil(fileSize, singlePartChunkSize)
 	for i := range numChunks {
+		if nil != wgctx.Err() {
+			break
+		}
+
 		wg.Go(func() (err error) {
-			select {
-			case <-wgctx.Done():
-				return nil
-			default:
+			if err := wgctx.Err(); nil != err {
+				return fmt.Errorf("start download worker: %w", err)
 			}
 
 			logger := logger.With().Int("chunk_index", i).Logger()
@@ -54,23 +68,16 @@ func (v *VndTrackStream) saveTo(
 			start := i * singlePartChunkSize
 			end := min((i+1)*singlePartChunkSize-1, fileSize)
 
-			chunkFileName := fileName + ".chunk." + strconv.Itoa(i)
+			chunkFileName := chunkPrefix + ".chunk." + strconv.Itoa(i)
 			f, err := os.OpenFile(chunkFileName, os.O_CREATE|os.O_WRONLY|os.O_TRUNC|os.O_SYNC, 0o0600)
 			if nil != err {
 				logger.Error().Err(err).Msg("Failed to create track part file")
 				return fmt.Errorf("create track part file: %v", err)
 			}
 			defer func() {
-				if nil != err {
-					if removeErr := os.Remove(chunkFileName); nil != removeErr {
-						if !errors.Is(removeErr, os.ErrNotExist) {
-							logger.Error().Err(removeErr).Msg("Failed to remove incomplete track chunk file")
-							err = errors.Join(err, fmt.Errorf("remove incomplete track chunk file: %v", removeErr))
-						}
-					}
-				} else if closeErr := f.Close(); nil != closeErr {
+				if closeErr := f.Close(); nil != closeErr {
 					logger.Error().Err(closeErr).Msg("Failed to close track chunk file")
-					err = fmt.Errorf("close track chunk file: %v", closeErr)
+					err = errors.Join(err, fmt.Errorf("close track chunk file: %v", closeErr))
 				}
 			}()
 
@@ -85,6 +92,9 @@ func (v *VndTrackStream) saveTo(
 	if err := wg.Wait(); nil != err {
 		return fmt.Errorf("wait for track download workers: %w", err)
 	}
+	if err := ctx.Err(); nil != err {
+		return fmt.Errorf("download canceled: %w", err)
+	}
 
 	f, err := os.OpenFile(fileName, os.O_CREATE|os.O_SYNC|os.O_TRUNC|os.O_WRONLY, 0o0600)
 	if nil != err {
@@ -92,6 +102,10 @@ func (v *VndTrackStream) saveTo(
 		return fmt.Errorf("create track file: %v", err)
 	}
 	defer func() {
+		if closeErr := f.Close(); nil != closeErr {
+			logger.Error().Err(closeErr).Msg("Failed to close track file")
+			err = errors.Join(err, fmt.Errorf("close track file: %v", closeErr))
+		}
 		if nil != err {
 			if removeErr := os.Remove(fileName); nil != removeErr {
 				if !errors.Is(removeErr, os.ErrNotExist) {
@@ -99,14 +113,14 @@ func (v *VndTrackStream) saveTo(
 					err = errors.Join(err, fmt.Errorf("remove incomplete track file: %v", removeErr))
 				}
 			}
-		} else if closeErr := f.Close(); nil != closeErr {
-			logger.Error().Err(closeErr).Msg("Failed to close track file")
-			err = fmt.Errorf("close track file: %v", closeErr)
 		}
 	}()
 
 	for i := range numChunks {
-		chunkFileName := fileName + ".chunk." + strconv.Itoa(i)
+		if err := ctx.Err(); nil != err {
+			return fmt.Errorf("assemble track: %w", err)
+		}
+		chunkFileName := chunkPrefix + ".chunk." + strconv.Itoa(i)
 		if err := writeChunkToTrackFile(f, logger, chunkFileName); nil != err {
 			return fmt.Errorf("write track chunk %d to file: %v", i, err)
 		}

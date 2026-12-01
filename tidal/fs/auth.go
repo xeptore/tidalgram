@@ -45,18 +45,26 @@ func (f AuthFile) Read() (c *AuthFileContent, err error) {
 }
 
 func (f AuthFile) Write(c AuthFileContent) (err error) {
-	file, err := os.OpenFile(f.path(), os.O_CREATE|os.O_WRONLY|os.O_TRUNC|os.O_SYNC, 0o0600)
+	file, err := os.CreateTemp(filepath.Dir(f.path()), ".tidal-auth-*")
 	if nil != err {
-		return fmt.Errorf("open token file: %v", err)
+		return fmt.Errorf("create temporary token file: %w", err)
 	}
 	defer func() {
-		if closeErr := file.Close(); nil != closeErr {
-			err = errors.Join(err, fmt.Errorf("close token file: %v", closeErr))
+		if removeErr := os.Remove(file.Name()); nil != removeErr && !errors.Is(removeErr, os.ErrNotExist) {
+			err = errors.Join(err, fmt.Errorf("remove temporary token file: %w", removeErr))
 		}
 	}()
 
-	if err := json.MarshalEncode(jsontext.NewEncoder(file), c); nil != err {
-		return fmt.Errorf("encode token file: %v", err)
+	writeErr := json.MarshalEncode(jsontext.NewEncoder(file), c)
+	if nil == writeErr {
+		writeErr = file.Sync()
+	}
+	if err := errors.Join(writeErr, file.Close()); nil != err {
+		return fmt.Errorf("write temporary token file: %w", err)
+	}
+
+	if err := os.Rename(file.Name(), f.path()); nil != err {
+		return fmt.Errorf("replace token file: %w", err)
 	}
 
 	return nil

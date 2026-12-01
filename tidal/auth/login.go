@@ -15,7 +15,6 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/xeptore/tidalgram/must"
-	"github.com/xeptore/tidalgram/tidal/fs"
 )
 
 type LoginLink struct {
@@ -31,7 +30,8 @@ func (a *Auth) InitiateLoginFlow(ctx context.Context, logger zerolog.Logger) (*L
 
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(res.ExpiresIn)*time.Second)
 	ticker := time.NewTicker(time.Duration(res.Interval) * time.Second * 5)
-	done := make(chan error)
+	// There is one terminal result, even if the caller stops receiving.
+	done := make(chan error, 1)
 
 	go func() {
 		defer close(done)
@@ -76,26 +76,7 @@ func (a *Auth) InitiateLoginFlow(ctx context.Context, logger zerolog.Logger) (*L
 					return
 				}
 
-				a.credentials.Store(&Credentials{
-					Token:        creds.Token,
-					RefreshToken: creds.RefreshToken,
-					ExpiresAt:    creds.ExpiresAt,
-					CountryCode:  creds.CountryCode,
-				})
-
-				content := fs.AuthFileContent{
-					Token:        creds.Token,
-					RefreshToken: creds.RefreshToken,
-					ExpiresAt:    creds.ExpiresAt.Unix(),
-					CountryCode:  creds.CountryCode,
-				}
-				if err := a.authFile.Write(content); nil != err {
-					logger.Error().Err(err).Msg("Failed to write credentials to file")
-					done <- fmt.Errorf("write credentials to file: %v", err)
-
-					return
-				}
-				done <- nil
+				done <- a.saveLoginCredentials(ctx, creds)
 
 				return
 			}

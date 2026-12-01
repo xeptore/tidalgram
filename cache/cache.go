@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"time"
@@ -10,7 +11,7 @@ import (
 	"github.com/xeptore/tidalgram/tidal/types"
 )
 
-var (
+const (
 	DefaultDownloadedCoverTTL = 1 * time.Hour
 	DefaultAlbumTTL           = 1 * time.Hour
 	DefaultUploadedCoverTTL   = 1 * time.Hour
@@ -21,6 +22,7 @@ type Cache struct {
 	AlbumsMeta   AlbumsMetaCache
 	Covers       DownloadedCoversCache
 	TrackCredits TrackCreditsCache
+	stop         func()
 }
 
 func New() *Cache {
@@ -46,35 +48,38 @@ func New() *Cache {
 	)
 
 	return &Cache{
+		stop: sync.OnceFunc(func() {
+			albumsMetaCache.Stop()
+			downloadedCoversCache.Stop()
+			trackCreditsCache.Stop()
+		}),
 		AlbumsMeta: AlbumsMetaCache{
-			c:   albumsMetaCache,
-			mux: sync.Mutex{},
+			c:       albumsMetaCache,
+			pending: pendingFetches{mu: sync.Mutex{}, keys: nil},
 		},
 		Covers: DownloadedCoversCache{
-			c:   downloadedCoversCache,
-			mux: sync.Mutex{},
+			c:       downloadedCoversCache,
+			pending: pendingFetches{mu: sync.Mutex{}, keys: nil},
 		},
 		TrackCredits: TrackCreditsCache{
-			c:   trackCreditsCache,
-			mux: sync.Mutex{},
+			c:       trackCreditsCache,
+			pending: pendingFetches{mu: sync.Mutex{}, keys: nil},
 		},
 	}
 }
 
 type DownloadedCoversCache struct {
-	c   *ccache.Cache[[]byte]
-	mux sync.Mutex
+	c       *ccache.Cache[[]byte]
+	pending pendingFetches
 }
 
 func (dcc *DownloadedCoversCache) Fetch(
+	ctx context.Context,
 	k string,
 	ttl time.Duration,
 	fetch func() ([]byte, error),
 ) (*ccache.Item[[]byte], error) {
-	dcc.mux.Lock()
-	defer dcc.mux.Unlock()
-
-	v, err := dcc.c.Fetch(k, ttl, fetch)
+	v, err := fetchCached(ctx, dcc.c, &dcc.pending, k, ttl, fetch)
 	if nil != err {
 		return nil, fmt.Errorf("fetch cover: %w", err)
 	}
@@ -83,19 +88,17 @@ func (dcc *DownloadedCoversCache) Fetch(
 }
 
 type AlbumsMetaCache struct {
-	c   *ccache.Cache[*types.AlbumMeta]
-	mux sync.Mutex
+	c       *ccache.Cache[*types.AlbumMeta]
+	pending pendingFetches
 }
 
 func (amc *AlbumsMetaCache) Fetch(
+	ctx context.Context,
 	k string,
 	ttl time.Duration,
 	fetch func() (*types.AlbumMeta, error),
 ) (*ccache.Item[*types.AlbumMeta], error) {
-	amc.mux.Lock()
-	defer amc.mux.Unlock()
-
-	v, err := amc.c.Fetch(k, ttl, fetch)
+	v, err := fetchCached(ctx, amc.c, &amc.pending, k, ttl, fetch)
 	if nil != err {
 		return nil, fmt.Errorf("fetch album meta: %w", err)
 	}
@@ -104,19 +107,17 @@ func (amc *AlbumsMetaCache) Fetch(
 }
 
 type TrackCreditsCache struct {
-	c   *ccache.Cache[*types.TrackCredits]
-	mux sync.Mutex
+	c       *ccache.Cache[*types.TrackCredits]
+	pending pendingFetches
 }
 
 func (tcc *TrackCreditsCache) Fetch(
+	ctx context.Context,
 	k string,
 	ttl time.Duration,
 	fetch func() (*types.TrackCredits, error),
 ) (*ccache.Item[*types.TrackCredits], error) {
-	tcc.mux.Lock()
-	defer tcc.mux.Unlock()
-
-	v, err := tcc.c.Fetch(k, ttl, fetch)
+	v, err := fetchCached(ctx, tcc.c, &tcc.pending, k, ttl, fetch)
 	if nil != err {
 		return nil, fmt.Errorf("fetch track credits: %w", err)
 	}
@@ -126,4 +127,63 @@ func (tcc *TrackCreditsCache) Fetch(
 
 func (tcc *TrackCreditsCache) Set(k string, v *types.TrackCredits, ttl time.Duration) {
 	tcc.c.Set(k, v, ttl)
+}
+
+// Close stops the cache workers. Call it after all cache use has finished.
+func (c *Cache) Close() {
+	c.stop()
+}
+
+type pendingFetches struct {
+	mu   sync.Mutex
+	keys map[string]chan struct{}
+}
+
+func fetchCached[T any](
+	ctx context.Context,
+	c *ccache.Cache[T],
+	pending *pendingFetches,
+	key string,
+	ttl time.Duration,
+	fetch func() (T, error),
+) (*ccache.Item[T], error) {
+	for {
+		if err := ctx.Err(); nil != err {
+			return nil, fmt.Errorf("fetch canceled: %w", err)
+		}
+		if item := c.Get(key); nil != item && !item.Expired() {
+			return item, nil
+		}
+
+		pending.mu.Lock()
+		done, exists := pending.keys[key]
+		if !exists {
+			done = make(chan struct{})
+			if nil == pending.keys {
+				pending.keys = make(map[string]chan struct{})
+			}
+			pending.keys[key] = done
+			pending.mu.Unlock()
+			defer func() {
+				pending.mu.Lock()
+				delete(pending.keys, key)
+				close(done)
+				pending.mu.Unlock()
+			}()
+
+			item, err := c.Fetch(key, ttl, fetch)
+			if nil != err {
+				return nil, fmt.Errorf("load cache entry: %w", err)
+			}
+
+			return item, nil
+		}
+		pending.mu.Unlock()
+
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("wait for cache entry: %w", ctx.Err())
+		case <-done:
+		}
+	}
 }

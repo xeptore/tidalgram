@@ -80,8 +80,8 @@ jobs:
         run: |
           sh -c "$(curl --location https://taskfile.dev/install.sh)" -- -d -b ~/.local/bin/
           export PATH="$PATH:~/.local/bin"
-      - name: Run Tests
-        run: task test
+      - name: Run Tests with Race Detector
+        run: task test-race
   build-docker-image:
     name: Build Docker Image
     needs:

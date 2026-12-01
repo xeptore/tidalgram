@@ -7,9 +7,9 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
-	"github.com/gotd/contrib/bg"
 	"github.com/gotd/td/constant"
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/telegram/message"
@@ -39,7 +39,7 @@ type Uploader struct {
 	storage   *Storage
 	client    *tg.Client
 	pool      *dcPool
-	stop      bg.StopFunc
+	close     func() error
 	conf      config.Telegram
 	peer      InputPeer
 	logger    zerolog.Logger
@@ -83,11 +83,17 @@ func (p *InputPeer) ReadHistory(ctx context.Context, client *tg.Client) error {
 	return nil
 }
 
-func NewUploader(ctx context.Context, logger zerolog.Logger, conf config.Telegram) (*Uploader, error) {
+func NewUploader(ctx context.Context, logger zerolog.Logger, conf config.Telegram) (_ *Uploader, err error) {
 	storage, err := NewStorage(conf.Storage.Path)
 	if nil != err {
 		return nil, fmt.Errorf("create storage: %v", err)
 	}
+
+	defer func() {
+		if nil != err {
+			err = errors.Join(err, storage.Close())
+		}
+	}()
 
 	opts, err := newClientOptions(ctx, logger, storage, conf)
 	if nil != err {
@@ -106,6 +112,12 @@ func NewUploader(ctx context.Context, logger zerolog.Logger, conf config.Telegra
 	if nil != err {
 		return nil, fmt.Errorf("connect to telegram: %w", err)
 	}
+
+	defer func() {
+		if nil != err {
+			err = errors.Join(err, stop())
+		}
+	}()
 
 	if status, err := client.Auth().Status(ctx); nil != err {
 		return nil, fmt.Errorf("get auth status: %w", err)
@@ -126,6 +138,12 @@ func NewUploader(ctx context.Context, logger zerolog.Logger, conf config.Telegra
 		logger,
 		newPoolMiddlewares(ctx, logger, maxRecoveryElapsedTime)...,
 	)
+	defer func() {
+		if nil != err {
+			err = errors.Join(err, pool.Close())
+		}
+	}()
+
 	tgClient := pool.Default()
 
 	var (
@@ -194,37 +212,27 @@ func NewUploader(ctx context.Context, logger zerolog.Logger, conf config.Telegra
 		return nil, fmt.Errorf("send message to peer: %w", err)
 	}
 
+	metaCache := newTrackMetaCache()
 	return &Uploader{
-		storage:   storage,
-		client:    tgClient,
-		pool:      pool,
-		stop:      stop,
+		storage: storage,
+		client:  tgClient,
+		pool:    pool,
+		close: sync.OnceValue(func() error {
+			metaCache.c.Stop()
+			return errors.Join(pool.Close(), stop(), storage.Close())
+		}),
 		conf:      conf,
 		peer:      peer,
 		logger:    logger,
-		metaCache: newTrackMetaCache(),
+		metaCache: metaCache,
 		docCache:  storage,
 	}, nil
 }
 
 func (u *Uploader) Close() error {
-	u.logger.Debug().Msg("Closing telegram uploader")
-	if err := u.stop(); nil != err {
-		return fmt.Errorf("stop background client: %v", err)
+	if err := u.close(); nil != err {
+		return fmt.Errorf("close telegram uploader: %w", err)
 	}
-	u.logger.Debug().Msg("Telegram uploader closed")
-
-	u.logger.Debug().Msg("Closing pool")
-	if err := u.pool.Close(); nil != err {
-		return fmt.Errorf("close pool: %v", err)
-	}
-	u.logger.Debug().Msg("Pool closed")
-
-	u.logger.Debug().Msg("Closing storage")
-	if err := u.storage.Close(); nil != err {
-		return fmt.Errorf("close storage: %v", err)
-	}
-	u.logger.Debug().Msg("Storage closed")
 
 	return nil
 }
@@ -300,21 +308,14 @@ func (u *Uploader) uploadAlbum(
 			return nil, fmt.Errorf("read album cover: %w", err)
 		}
 		coverProgress := &progress.Cover{Size: size}
-		typingCtx, cancel := context.WithCancel(ctx)
-		defer cancel()
-		typingWait := make(chan struct{})
-		go u.keepTyping(typingCtx, progress.NewCoverMonitor(coverProgress), typingWait, logger)
+		stopTyping := u.startTyping(ctx, progress.NewCoverMonitor(coverProgress), logger)
+		defer stopTyping()
 
 		cover, err = u.newUploader().WithProgress(coverProgress).FromPath(ctx, album.Cover.Path)
 		if err != nil {
 			return nil, fmt.Errorf("upload album cover: %w", err)
 		}
-		select {
-		case <-typingWait:
-			return cover, nil
-		case <-ctx.Done():
-			return nil, fmt.Errorf("wait for typing: %w", ctx.Err())
-		}
+		return cover, nil
 	}
 
 	for index, trackIDs := range info.VolumeTrackIDs {
@@ -518,6 +519,17 @@ func (u *Uploader) sendTyping(ctx context.Context, logger zerolog.Logger, mon pr
 	return nil
 }
 
+func (u *Uploader) startTyping(ctx context.Context, mon progress.Monitor, logger zerolog.Logger) func() {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go u.keepTyping(ctx, mon, done, logger)
+
+	return func() {
+		cancel()
+		<-done
+	}
+}
+
 func (u *Uploader) keepTyping(
 	ctx context.Context,
 	mon progress.Monitor,
@@ -528,10 +540,14 @@ func (u *Uploader) keepTyping(
 
 	ticker := time.NewTicker(1221 * time.Millisecond)
 	defer ticker.Stop()
-	defer u.cancelTyping(ctx)
+	defer func() {
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancel()
+		u.cancelTyping(cleanupCtx)
+	}()
 
 	if err := u.sendTyping(ctx, logger, mon); nil != err {
-		if !errors.Is(err, os.ErrProcessDone) {
+		if nil == ctx.Err() && !errors.Is(err, os.ErrProcessDone) {
 			logger.Error().Err(err).Msg("Failed to send typing action")
 			return
 		}
@@ -545,7 +561,7 @@ func (u *Uploader) keepTyping(
 			return
 		case <-ticker.C:
 			if err := u.sendTyping(ctx, logger, mon); nil != err {
-				if !errors.Is(err, os.ErrProcessDone) {
+				if nil == ctx.Err() && !errors.Is(err, os.ErrProcessDone) {
 					logger.Error().Err(err).Msg("Failed to send typing action")
 					return
 				}

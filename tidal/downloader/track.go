@@ -301,7 +301,13 @@ func (d *Downloader) downloadTrack(
 		return "", "", fmt.Errorf("get track stream: %w", err)
 	}
 
-	time.Sleep(ratelimit.TrackDownloadSleepMS())
+	timer := time.NewTimer(ratelimit.TrackDownloadSleepMS())
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-ctx.Done():
+		return "", "", fmt.Errorf("wait to download track: %w", ctx.Err())
+	}
 
 	if err := stream.saveTo(ctx, logger, d.transport, accessToken, fileName); nil != err {
 		return "", "", fmt.Errorf("download track: %w", err)
@@ -317,6 +323,7 @@ func (d *Downloader) getTrackCredits(
 	id string,
 ) (*types.TrackCredits, error) {
 	cachedTrackCredits, err := d.cache.TrackCredits.Fetch(
+		ctx,
 		id,
 		cache.DefaultTrackCreditsTTL,
 		func() (*types.TrackCredits, error) {
@@ -899,18 +906,17 @@ func embedTrackAttributes(
 			return os.ErrProcessDone
 		}
 
-		// Sends the signal to process group (-pid) so child processes get it too.
-		_ = syscall.Kill(-proc.Pid, syscall.SIGINT)
-
-		for {
-			time.Sleep(300 * time.Millisecond)
-
-			if err := syscall.Kill(proc.Pid, 0); nil != err {
-				return os.ErrProcessDone
-			}
-
-			_ = syscall.Kill(-proc.Pid, syscall.SIGINT)
+		// Kill the process group so child processes cannot keep Wait blocked.
+		err := syscall.Kill(-proc.Pid, syscall.SIGKILL)
+		if errors.Is(err, syscall.ESRCH) {
+			return os.ErrProcessDone
 		}
+
+		if nil != err {
+			return fmt.Errorf("kill ffmpeg process group: %w", err)
+		}
+
+		return nil
 	}
 
 	logger.Debug().Strs("args", args).Msg("Running ffmpeg")

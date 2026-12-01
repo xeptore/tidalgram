@@ -28,6 +28,7 @@ func (d *Downloader) getCover(
 	coverID string,
 ) (b []byte, err error) {
 	cachedCover, err := d.cache.Covers.Fetch(
+		ctx,
 		coverID,
 		cache.DefaultDownloadedCoverTTL,
 		func() ([]byte, error) {

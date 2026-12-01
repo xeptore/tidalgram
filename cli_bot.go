@@ -19,6 +19,7 @@ func botRun(ctx context.Context, _ *cli.Command, logger zerolog.Logger, conf *co
 	if nil != err {
 		return fmt.Errorf("create tidal client: %w", err)
 	}
+	defer td.Close()
 	logger.Debug().Msg("Tidal client created")
 
 	b, err := bot.New(ctx, logger, conf.Bot)

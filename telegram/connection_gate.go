@@ -36,6 +36,10 @@ func NewConnectionGate() *connectionGate {
 func (g *connectionGate) Wait(ctx context.Context) error {
 	for {
 		g.mu.Lock()
+		if err := ctx.Err(); nil != err {
+			g.mu.Unlock()
+			return fmt.Errorf("wait for dial: %w", err)
+		}
 		now := time.Now()
 		readyAt := g.nextDial
 		if g.blockedUntil.After(readyAt) {
@@ -53,21 +57,12 @@ func (g *connectionGate) Wait(ctx context.Context) error {
 		timer := time.NewTimer(time.Until(readyAt))
 		select {
 		case <-ctx.Done():
-			stopAndDrainTimer(timer)
+			timer.Stop()
 
 			return fmt.Errorf("%w: next dial at %v", ctx.Err(), readyAt)
 		case <-changed:
-			stopAndDrainTimer(timer)
+			timer.Stop()
 		case <-timer.C:
-		}
-	}
-}
-
-func stopAndDrainTimer(timer *time.Timer) {
-	if !timer.Stop() {
-		select {
-		case <-timer.C:
-		default:
 		}
 	}
 }

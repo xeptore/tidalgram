@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +21,8 @@ import (
 	"github.com/xeptore/tidalgram/tidal/mpd"
 )
 
+const dashChunkConcurrency = 4
+
 type DashTrackStream struct {
 	Info            mpd.StreamInfo
 	DownloadTimeout time.Duration
@@ -32,23 +35,33 @@ func (d *DashTrackStream) saveTo(
 	accessToken string,
 	fileName string,
 ) (err error) {
-	var (
-		numChunks = mathutil.DivCeil(d.Info.Parts.Count, maxChunkParts)
-		wg, wgctx = errgroup.WithContext(ctx)
-	)
+	chunks, err := os.MkdirTemp(filepath.Dir(fileName), ".tidal-chunks-*")
+	if nil != err {
+		return fmt.Errorf("create track chunk directory: %w", err)
+	}
+	defer func() {
+		if removeErr := os.RemoveAll(chunks); nil != removeErr {
+			err = errors.Join(err, fmt.Errorf("remove track chunk directory: %w", removeErr))
+		}
+	}()
+	chunkPrefix := filepath.Join(chunks, "track")
 
-	wg.SetLimit(numChunks)
+	numChunks := mathutil.DivCeil(d.Info.Parts.Count, maxChunkParts)
+	wg, wgctx := errgroup.WithContext(ctx)
+	wg.SetLimit(dashChunkConcurrency)
 	for i := range numChunks {
+		if nil != wgctx.Err() {
+			break
+		}
+
 		wg.Go(func() error {
-			select {
-			case <-wgctx.Done():
-				return nil
-			default:
+			if err := wgctx.Err(); nil != err {
+				return fmt.Errorf("start download worker: %w", err)
 			}
 
 			logger := logger.With().Int("chunk_index", i).Logger()
 
-			if err := d.downloadChunk(wgctx, logger, transport, accessToken, fileName, i); nil != err {
+			if err := d.downloadChunk(wgctx, logger, transport, accessToken, chunkPrefix, i); nil != err {
 				return fmt.Errorf("download track chunk: %w", err)
 			}
 
@@ -59,6 +72,9 @@ func (d *DashTrackStream) saveTo(
 	if err := wg.Wait(); nil != err {
 		return fmt.Errorf("wait for track download workers: %w", err)
 	}
+	if err := ctx.Err(); nil != err {
+		return fmt.Errorf("download canceled: %w", err)
+	}
 
 	f, err := os.OpenFile(fileName, os.O_CREATE|os.O_SYNC|os.O_TRUNC|os.O_WRONLY, 0o0600)
 	if nil != err {
@@ -66,6 +82,10 @@ func (d *DashTrackStream) saveTo(
 		return fmt.Errorf("create track file: %v", err)
 	}
 	defer func() {
+		if closeErr := f.Close(); nil != closeErr {
+			logger.Error().Err(closeErr).Msg("Failed to close track file")
+			err = errors.Join(err, fmt.Errorf("close track file: %v", closeErr))
+		}
 		if nil != err {
 			if removeErr := os.Remove(fileName); nil != removeErr {
 				if !errors.Is(removeErr, os.ErrNotExist) {
@@ -73,14 +93,14 @@ func (d *DashTrackStream) saveTo(
 					err = errors.Join(err, fmt.Errorf("remove incomplete track file: %v", removeErr))
 				}
 			}
-		} else if closeErr := f.Close(); nil != closeErr {
-			logger.Error().Err(closeErr).Msg("Failed to close track file")
-			err = errors.Join(err, fmt.Errorf("close track file: %v", closeErr))
 		}
 	}()
 
 	for i := range numChunks {
-		chunkFileName := fileName + ".chunk." + strconv.Itoa(i)
+		if err := ctx.Err(); nil != err {
+			return fmt.Errorf("assemble track: %w", err)
+		}
+		chunkFileName := chunkPrefix + ".chunk." + strconv.Itoa(i)
 		if err := writeChunkToTrackFile(f, logger, chunkFileName); nil != err {
 			return fmt.Errorf("write track chunk to file: %v", err)
 		}
@@ -101,14 +121,7 @@ func writeChunkToTrackFile(f *os.File, logger zerolog.Logger, chunkFileName stri
 		return fmt.Errorf("open track chunk file: %v", err)
 	}
 	defer func() {
-		if nil != err {
-			if removeErr := os.Remove(chunkFileName); nil != removeErr {
-				if !errors.Is(removeErr, os.ErrNotExist) {
-					logger.Error().Err(removeErr).Msg("Failed to remove incomplete track chunk file")
-					err = errors.Join(err, fmt.Errorf("remove incomplete track chunk file: %v", removeErr))
-				}
-			}
-		} else if closeErr := fp.Close(); nil != closeErr {
+		if closeErr := fp.Close(); nil != closeErr {
 			logger.Error().Err(closeErr).Msg("Failed to close track chunk file")
 			err = errors.Join(err, fmt.Errorf("close track chunk file: %v", closeErr))
 		}
@@ -145,14 +158,7 @@ func (d *DashTrackStream) downloadChunk(
 		return fmt.Errorf("create track chunk file: %v", err)
 	}
 	defer func() {
-		if nil != err {
-			if removeErr := os.Remove(f.Name()); nil != removeErr {
-				if !errors.Is(removeErr, os.ErrNotExist) {
-					logger.Error().Err(removeErr).Msg("Failed to remove incomplete track chunk file")
-					err = errors.Join(err, fmt.Errorf("remove incomplete track chunk file: %v", removeErr))
-				}
-			}
-		} else if closeErr := f.Close(); nil != closeErr {
+		if closeErr := f.Close(); nil != closeErr {
 			logger.Error().Err(closeErr).Msg("Failed to close track chunk file")
 			err = errors.Join(err, fmt.Errorf("close track chunk file: %v", closeErr))
 		}

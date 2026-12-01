@@ -162,10 +162,8 @@ func (u *Uploader) sendAlbumTracks(
 		sharedCover = cover
 	}
 
-	typingCtx, cancelTyping := context.WithCancel(ctx)
-	defer cancelTyping()
-	typingWait := make(chan struct{})
-	go u.keepTyping(typingCtx, monitor, typingWait, logger)
+	stopTyping := u.startTyping(ctx, monitor, logger)
+	defer stopTyping()
 
 	if err := u.prepareAlbumSlots(ctx, logger, slots, sharedCover); nil != err {
 		return err
@@ -175,12 +173,9 @@ func (u *Uploader) sendAlbumTracks(
 		return err
 	}
 
-	select {
-	case <-typingWait:
-		time.Sleep(u.conf.Upload.PauseDuration.Duration)
-	case <-ctx.Done():
-		return fmt.Errorf("wait for typing: %w", ctx.Err())
-	}
+	stopTyping()
+
+	u.pauseAfterUpload(ctx)
 
 	return nil
 }
@@ -198,6 +193,10 @@ func (u *Uploader) prepareAlbumSlots(
 		if nil != slots[i].cached {
 			slots[i].media = u.cachedAlbumMedia(slots[i])
 			continue
+		}
+
+		if nil != wgctx.Err() {
+			break
 		}
 
 		wg.Go(func() error {
@@ -218,6 +217,9 @@ func (u *Uploader) prepareAlbumSlots(
 	}
 
 	if err := wg.Wait(); nil != err {
+		return fmt.Errorf("upload album tracks: %w", err)
+	}
+	if err := ctx.Err(); nil != err {
 		return fmt.Errorf("upload album tracks: %w", err)
 	}
 

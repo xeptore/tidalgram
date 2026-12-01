@@ -1,7 +1,9 @@
 package telegram
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -31,7 +33,7 @@ func NewStorage(path string) (*Storage, error) {
 	}
 
 	if err := createBuckets(db); nil != err {
-		return nil, fmt.Errorf("create buckets: %v", err)
+		return nil, errors.Join(fmt.Errorf("create buckets: %w", err), db.Close())
 	}
 
 	return &Storage{db: db}, nil
@@ -67,7 +69,7 @@ func (s *Storage) Close() error {
 func (s *Storage) LoadSession(_ context.Context) ([]byte, error) {
 	var session []byte
 	err := s.db.View(func(tx *bbolt.Tx) error {
-		session = tx.Bucket(sessionBucketName).Get(sessionKeyName)
+		session = bytes.Clone(tx.Bucket(sessionBucketName).Get(sessionKeyName))
 		return nil
 	})
 	if nil != err {

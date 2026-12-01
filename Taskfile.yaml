@@ -55,6 +55,10 @@ tasks:
     cmds:
       - go test ./...
 
+  test-race:
+    cmds:
+      - go test -race ./...
+
   install-linter:
     requires:
       vars:

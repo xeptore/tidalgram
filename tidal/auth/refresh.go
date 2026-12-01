@@ -15,33 +15,25 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/xeptore/tidalgram/httputil"
-	"github.com/xeptore/tidalgram/tidal/fs"
 )
 
 func (a *Auth) RefreshToken(ctx context.Context, logger zerolog.Logger) error {
+	previous := a.credentials.Load()
+	if err := a.updates.Acquire(ctx, 1); nil != err {
+		return fmt.Errorf("wait to refresh token: %w", err)
+	}
+	defer a.updates.Release(1)
+
+	if a.credentials.Load() != previous {
+		return nil
+	}
+
 	newCreds, err := a.refreshToken(ctx, logger)
 	if nil != err {
 		return fmt.Errorf("refresh token: %w", err)
 	}
-	a.credentials.Store(&Credentials{
-		Token:        newCreds.Token,
-		RefreshToken: newCreds.RefreshToken,
-		ExpiresAt:    newCreds.ExpiresAt,
-		CountryCode:  newCreds.CountryCode,
-	})
 
-	content := fs.AuthFileContent{
-		Token:        newCreds.Token,
-		RefreshToken: newCreds.RefreshToken,
-		ExpiresAt:    newCreds.ExpiresAt.Unix(),
-		CountryCode:  newCreds.CountryCode,
-	}
-	if err := a.authFile.Write(content); nil != err {
-		logger.Error().Err(err).Msg("Failed to write credentials to file")
-		return fmt.Errorf("write credentials to file: %v", err)
-	}
-
-	return nil
+	return a.saveCredentials(newCreds)
 }
 
 func (a *Auth) refreshToken(ctx context.Context, logger zerolog.Logger) (creds *Credentials, err error) {

@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -93,7 +94,10 @@ func New(ctx context.Context, logger zerolog.Logger, conf config.Bot) (*Bot, err
 		},
 		MaxRoutines: 10,
 	})
-	updater := ext.NewUpdater(dispatcher, nil)
+	updater := ext.NewUpdater(&joiningDispatcher{
+		Dispatcher: dispatcher,
+		done:       make(chan struct{}),
+	}, nil)
 
 	return &Bot{
 		bot:        b,
@@ -104,6 +108,24 @@ func New(ctx context.Context, logger zerolog.Logger, conf config.Bot) (*Bot, err
 		mamaChatID: conf.MamaID,
 		Account:    fillAccount(b),
 	}, nil
+}
+
+// joiningDispatcher waits for the update reader to finish registering work before
+// Dispatcher.Stop waits for handlers. The updater closes updates before calling Stop.
+type joiningDispatcher struct {
+	*ext.Dispatcher
+
+	done chan struct{}
+}
+
+func (d *joiningDispatcher) Start(b *gotgbot.Bot, updates <-chan json.RawMessage) {
+	defer close(d.done)
+	d.Dispatcher.Start(b, updates)
+}
+
+func (d *joiningDispatcher) Stop() {
+	<-d.done
+	d.Dispatcher.Stop()
 }
 
 func fillAccount(b *gotgbot.Bot) Account {
@@ -132,9 +154,6 @@ func (b *Bot) Start(ctx context.Context) error {
 			AllowedUpdates: []string{"message"},
 		},
 		EnableWebhookDeletion: true,
-	}
-	if err := b.updater.StartPolling(b.bot, &pollOpts); nil != err {
-		return fmt.Errorf("start polling: %v", err)
 	}
 
 	sendOpts := &gotgbot.SendMessageOpts{ //nolint:exhaustruct_v5
@@ -205,6 +224,10 @@ func (b *Bot) Start(ctx context.Context) error {
 	if _, err := b.bot.SetMyCommandsWithContext(ctx, commands, nil); nil != err {
 		b.logger.Error().Err(err).Msg("set bot commands")
 		return fmt.Errorf("set bot commands: %w", err)
+	}
+
+	if err := b.updater.StartPolling(b.bot, &pollOpts); nil != err {
+		return fmt.Errorf("start polling: %v", err)
 	}
 
 	return nil

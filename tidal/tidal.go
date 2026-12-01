@@ -26,6 +26,7 @@ type Client struct {
 	auth           *auth.Auth
 	DownloadsDirFs fs.DownloadsDir
 	dl             *downloader.Downloader
+	cache          *cache.Cache
 }
 
 func NewClient(logger zerolog.Logger, credsDir, dlDir string, conf config.Tidal) (*Client, error) {
@@ -48,8 +49,14 @@ func NewClient(logger zerolog.Logger, credsDir, dlDir string, conf config.Tidal)
 	return &Client{
 		auth:           a,
 		dl:             dl,
+		cache:          c,
 		DownloadsDirFs: dlDirFs,
 	}, nil
+}
+
+// Close stops the cache workers after client operations have finished.
+func (c *Client) Close() {
+	c.cache.Close()
 }
 
 var (

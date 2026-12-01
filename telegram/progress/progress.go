@@ -129,7 +129,7 @@ type Cover struct {
 }
 
 func (c *Cover) Chunk(ctx context.Context, state uploader.ProgressState) error {
-	c.uploaded.Store(state.Uploaded)
+	advance(&c.uploaded, state.Uploaded)
 	return nil
 }
 
@@ -145,7 +145,7 @@ type Track struct {
 }
 
 func (t *Track) Chunk(ctx context.Context, state uploader.ProgressState) error {
-	t.uploaded.Store(state.Uploaded)
+	advance(&t.uploaded, state.Uploaded)
 	return nil
 }
 
@@ -153,4 +153,13 @@ func (t *Track) Chunk(ctx context.Context, state uploader.ProgressState) error {
 // progress monitor does not wait on bytes that will not be sent.
 func (t *Track) Finish() {
 	t.uploaded.Store(t.Size)
+}
+
+// Upload callbacks from different workers can arrive out of order.
+func advance(uploaded *atomic.Int64, next int64) {
+	for current := uploaded.Load(); next > current; current = uploaded.Load() {
+		if uploaded.CompareAndSwap(current, next) {
+			return
+		}
+	}
 }

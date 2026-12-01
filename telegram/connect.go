@@ -18,17 +18,13 @@ func connect(
 ) (func() error, error) {
 	ctx, cancel := context.WithCancel(ctx)
 
-	var (
-		runErr   = make(chan error)
-		initDone = make(chan struct{})
-	)
-	go func() {
-		defer func() {
-			logger.Debug().Msg("Closing runErr channel")
-			close(runErr)
-		}()
+	runDone := make(chan struct{})
+	initDone := make(chan struct{})
+	var runErr error
 
-		runErr <- waiter.Run(ctx, func(ctx context.Context) error {
+	go func() {
+		defer close(runDone)
+		runErr = waiter.Run(ctx, func(ctx context.Context) error {
 			return c.Run(ctx, func(ctx context.Context) error {
 				logger.Debug().Msg("Closing initDone channel")
 				close(initDone)
@@ -43,25 +39,35 @@ func connect(
 		})
 	}()
 
-	select {
-	case <-ctx.Done():
-		cancel()
-
-		if err := ctx.Err(); nil != err {
-			return func() error { return nil }, fmt.Errorf("context done: %w", err)
-		}
-
-		return func() error { return nil }, nil
-	case err := <-runErr:
-		cancel()
-		return func() error { return nil }, err
-	case <-initDone:
-	}
-
 	stopFunc := func() error {
 		cancel()
-		return <-runErr
+		<-runDone
+		return runErr
 	}
 
-	return stopFunc, nil
+	select {
+	case <-ctx.Done():
+		_ = stopFunc()
+
+		return nil, fmt.Errorf("context done: %w", ctx.Err())
+	case <-runDone:
+		ctxErr := ctx.Err()
+		cancel()
+		if nil != ctxErr {
+			return nil, fmt.Errorf("context done: %w", ctxErr)
+		}
+		if nil != runErr {
+			return nil, fmt.Errorf("run Telegram connection: %w", runErr)
+		}
+
+		return nil, errors.New("connection stopped before Telegram initialization")
+	case <-initDone:
+		if err := ctx.Err(); nil != err {
+			_ = stopFunc()
+
+			return nil, fmt.Errorf("context done: %w", err)
+		}
+
+		return stopFunc, nil
+	}
 }

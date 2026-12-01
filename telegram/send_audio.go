@@ -59,9 +59,19 @@ func (u *Uploader) SendUploadedDocument(
 		return fmt.Errorf("send cached telegram document: %w", err)
 	}
 
-	time.Sleep(u.conf.Upload.PauseDuration.Duration)
+	u.pauseAfterUpload(ctx)
 
 	return nil
+}
+
+func (u *Uploader) pauseAfterUpload(ctx context.Context) {
+	timer := time.NewTimer(u.conf.Upload.PauseDuration.Duration)
+	defer timer.Stop()
+
+	select {
+	case <-timer.C:
+	case <-ctx.Done():
+	}
 }
 
 func (u *Uploader) UploadAndSend(
@@ -102,8 +112,8 @@ func (u *Uploader) UploadAndSend(
 	coverProgress := &progress.Cover{Size: coverStat.Size()}
 	monitor := progress.NewTrackMonitor(coverProgress, trackProgress)
 
-	typingWait := make(chan struct{})
-	go u.keepTyping(ctx, monitor, typingWait, logger)
+	stopTyping := u.startTyping(ctx, monitor, logger)
+	defer stopTyping()
 
 	trackInputFile, err := u.newUploader().WithProgress(trackProgress).FromPath(ctx, track.AudioPath)
 	if nil != err {
@@ -117,11 +127,7 @@ func (u *Uploader) UploadAndSend(
 		return UploadedDocument{}, fmt.Errorf("upload track cover file: %w", err)
 	}
 
-	select {
-	case <-typingWait:
-	case <-ctx.Done():
-		return UploadedDocument{}, fmt.Errorf("wait for typing: %w", ctx.Err())
-	}
+	stopTyping()
 
 	mime, err := mimetype.DetectFile(track.AudioPath)
 	if nil != err {
@@ -160,7 +166,7 @@ func (u *Uploader) UploadAndSend(
 		return UploadedDocument{}, fmt.Errorf("send message: %w", err)
 	}
 
-	time.Sleep(u.conf.Upload.PauseDuration.Duration)
+	u.pauseAfterUpload(ctx)
 
 	uploaded, err := UploadedDocumentFromUpdates(updates, peer)
 	if nil != err {

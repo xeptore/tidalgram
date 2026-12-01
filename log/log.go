@@ -22,6 +22,8 @@ func FromConfigWithWriter(w io.Writer, conf config.Log) zerolog.Logger {
 		panic("invalid logging level: " + conf.Level)
 	}
 
+	w = zerolog.SyncWriter(w)
+
 	switch strings.ToLower(conf.Format) {
 	case "json":
 		return zerolog.

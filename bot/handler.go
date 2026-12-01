@@ -373,7 +373,9 @@ func NewTidalLoginCommandHandler(ctx context.Context, logger zerolog.Logger, td 
 		}
 		defer sem.Release(1)
 
-		link, wait, err := td.TryInitiateLoginFlow(ctx, logger)
+		loginCtx, cancelLogin := context.WithCancel(ctx)
+		defer cancelLogin()
+		link, wait, err := td.TryInitiateLoginFlow(loginCtx, logger)
 		if nil != err {
 			if errors.Is(err, context.DeadlineExceeded) {
 				msg := "⏳ Tidal login request timed out. You might need to increase the timeout."
@@ -411,6 +413,15 @@ func NewTidalLoginCommandHandler(ctx context.Context, logger zerolog.Logger, td 
 
 			return nil
 		}
+
+		defer func() {
+			cancelLogin()
+			for err := range wait {
+				if nil != err && !errors.Is(err, context.Canceled) {
+					logger.Warn().Err(err).Msg("Login polling ended after the handler exited")
+				}
+			}
+		}()
 
 		msg := strings.Join(
 			[]string{

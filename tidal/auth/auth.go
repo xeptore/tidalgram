@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
+	"golang.org/x/sync/semaphore"
 
 	"github.com/xeptore/tidalgram/tidal/fs"
 )
@@ -34,6 +36,7 @@ type Auth struct {
 	transport   http.RoundTripper
 	authFile    fs.AuthFile
 	credentials atomic.Pointer[Credentials]
+	updates     *semaphore.Weighted
 }
 
 type Credentials struct {
@@ -73,6 +76,7 @@ func New(logger zerolog.Logger, dir string, transport http.RoundTripper) (*Auth,
 		transport:   transport,
 		credentials: atomic.Pointer[Credentials]{},
 		authFile:    authFile,
+		updates:     semaphore.NewWeighted(1),
 	}
 	a.credentials.Store(creds)
 
@@ -80,7 +84,33 @@ func New(logger zerolog.Logger, dir string, transport http.RoundTripper) (*Auth,
 }
 
 func (a *Auth) Credentials() *Credentials {
-	return a.credentials.Load()
+	snapshot := *a.credentials.Load()
+	return &snapshot
+}
+
+// saveCredentials is called with the update permit held.
+func (a *Auth) saveCredentials(creds *Credentials) error {
+	if err := a.authFile.Write(fs.AuthFileContent{
+		Token:        creds.Token,
+		RefreshToken: creds.RefreshToken,
+		ExpiresAt:    creds.ExpiresAt.Unix(),
+		CountryCode:  creds.CountryCode,
+	}); nil != err {
+		return fmt.Errorf("write credentials to file: %w", err)
+	}
+
+	a.credentials.Store(creds)
+
+	return nil
+}
+
+func (a *Auth) saveLoginCredentials(ctx context.Context, creds *Credentials) error {
+	if err := a.updates.Acquire(ctx, 1); nil != err {
+		return fmt.Errorf("wait to save login credentials: %w", err)
+	}
+	defer a.updates.Release(1)
+
+	return a.saveCredentials(creds)
 }
 
 func extractExpiresAt(accessToken string) (time.Time, error) {

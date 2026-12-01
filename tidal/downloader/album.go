@@ -80,9 +80,10 @@ func (d *Downloader) album(ctx context.Context, logger zerolog.Logger, id string
 
 	wg.SetLimit(d.conf.Concurrency.AlbumTracks)
 
+	seen := make(map[string]struct{})
+schedule:
 	for volIdx, tracks := range volumes {
 		volNum := volIdx + 1
-		seen := make(map[string]struct{}, len(tracks))
 		for trackIdx, track := range tracks {
 			albumVolumeTrackIDs[volIdx][trackIdx] = track.ID
 			if _, exists := seen[track.ID]; exists {
@@ -90,11 +91,13 @@ func (d *Downloader) album(ctx context.Context, logger zerolog.Logger, id string
 			}
 			seen[track.ID] = struct{}{}
 
+			if nil != wgctx.Err() {
+				break schedule
+			}
+
 			wg.Go(func() (err error) {
-				select {
-				case <-wgctx.Done():
-					return nil
-				default:
+				if err := wgctx.Err(); nil != err {
+					return fmt.Errorf("start download worker: %w", err)
 				}
 
 				logger := logger.With().Int("volume_index", volIdx).Int("track_index", trackIdx).Str("track_id", track.ID).Logger()
@@ -153,6 +156,9 @@ func (d *Downloader) album(ctx context.Context, logger zerolog.Logger, id string
 
 	if err := wg.Wait(); nil != err {
 		return fmt.Errorf("wait for track download workers: %w", err)
+	}
+	if err := ctx.Err(); nil != err {
+		return fmt.Errorf("download canceled: %w", err)
 	}
 
 	info := types.StoredAlbum{
@@ -216,6 +222,7 @@ func (d *Downloader) getAlbumMeta(
 	id string,
 ) (*types.AlbumMeta, error) {
 	cachedAlbumMeta, err := d.cache.AlbumsMeta.Fetch(
+		ctx,
 		id,
 		cache.DefaultAlbumTTL,
 		func() (*types.AlbumMeta, error) {

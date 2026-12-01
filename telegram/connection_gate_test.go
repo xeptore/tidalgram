@@ -36,6 +36,19 @@ func TestConnectionGateWaitHonorsContext(t *testing.T) {
 	require.ErrorIs(t, gate.Wait(ctx), context.Canceled)
 }
 
+func TestConnectionGateDoesNotConsumeDialSlotOnCancellation(t *testing.T) {
+	t.Parallel()
+
+	gate := telegram.NewConnectionGate()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.ErrorIs(t, gate.Wait(ctx), context.Canceled)
+
+	ctx, cancel = context.WithTimeout(t.Context(), telegram.DialInterval/2)
+	defer cancel()
+	require.NoError(t, gate.Wait(ctx))
+}
+
 func TestIsTransportFlood(t *testing.T) {
 	t.Parallel()
 

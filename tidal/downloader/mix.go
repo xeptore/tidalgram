@@ -46,11 +46,13 @@ func (d *Downloader) mix(ctx context.Context, logger zerolog.Logger, id string) 
 		}
 		seen[track.ID] = struct{}{}
 
+		if nil != wgctx.Err() {
+			break
+		}
+
 		wg.Go(func() (err error) {
-			select {
-			case <-wgctx.Done():
-				return nil
-			default:
+			if err := wgctx.Err(); nil != err {
+				return fmt.Errorf("start download worker: %w", err)
 			}
 
 			logger := logger.With().Int("track_index", i).Str("track_id", track.ID).Logger()
@@ -135,6 +137,9 @@ func (d *Downloader) mix(ctx context.Context, logger zerolog.Logger, id string) 
 
 	if err := wg.Wait(); nil != err {
 		return fmt.Errorf("wait for track download workers: %w", err)
+	}
+	if err := ctx.Err(); nil != err {
+		return fmt.Errorf("download canceled: %w", err)
 	}
 
 	info := types.StoredMix{
