@@ -74,7 +74,7 @@ func (v *VNDTrackStream) saveTo(
 			end := min((i+1)*singlePartChunkSize-1, fileSize)
 
 			chunkFileName := chunkPrefix + ".chunk." + strconv.Itoa(i)
-			f, err := os.OpenFile(chunkFileName, os.O_CREATE|os.O_WRONLY|os.O_TRUNC|os.O_SYNC, 0o0600)
+			f, err := os.OpenFile(chunkFileName, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o0600)
 			if nil != err {
 				logger.Error().Err(err).Msg("Failed to create track part file")
 				return fmt.Errorf("create track part file: %v", err)
@@ -109,7 +109,8 @@ func (v *VNDTrackStream) saveTo(
 		return fmt.Errorf("download canceled: %w", err)
 	}
 
-	f, err := os.OpenFile(fileName, os.O_CREATE|os.O_SYNC|os.O_TRUNC|os.O_WRONLY, 0o0600)
+	// Sync the assembled track once after all writes succeed.
+	f, err := os.OpenFile(fileName, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o0600)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to create track file")
 		return fmt.Errorf("create track file: %v", err)

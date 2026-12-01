@@ -83,7 +83,8 @@ func (d *dashStream) saveTo(
 		return fmt.Errorf("download canceled: %w", err)
 	}
 
-	f, err := os.OpenFile(fileName, os.O_CREATE|os.O_SYNC|os.O_TRUNC|os.O_WRONLY, 0o0600)
+	// Sync the assembled track once after all writes succeed.
+	f, err := os.OpenFile(fileName, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o0600)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to create track file")
 		return fmt.Errorf("create track file: %v", err)
@@ -171,7 +172,7 @@ func (d *dashStream) downloadChunk(
 ) (err error) {
 	f, err := os.OpenFile(
 		fileName+".chunk."+strconv.Itoa(idx),
-		os.O_CREATE|os.O_WRONLY|os.O_TRUNC|os.O_SYNC,
+		os.O_CREATE|os.O_WRONLY|os.O_TRUNC,
 		0o600,
 	)
 	if nil != err {
@@ -188,6 +189,11 @@ func (d *dashStream) downloadChunk(
 	start := idx * maxChunkParts
 	end := min(d.Info.Parts.Count, (idx+1)*maxChunkParts)
 
+	// Reuse one buffer for the HTTP bodies in this chunk. Hide File.ReadFrom
+	// so CopyBuffer uses the supplied buffer for bodies that only implement Read.
+	buffer := make([]byte, 32<<10)
+	dst := struct{ io.Writer }{f}
+
 	for i := start; i < end; i++ {
 		link := strings.Replace(
 			d.Info.Parts.InitializationURLTemplate,
@@ -201,7 +207,8 @@ func (d *dashStream) downloadChunk(
 			transport,
 			accessToken,
 			link,
-			f,
+			dst,
+			buffer,
 		); nil != err {
 			return fmt.Errorf("download track segment: %w", err)
 		}
@@ -216,7 +223,8 @@ func (d *dashStream) downloadSegment(
 	transport http.RoundTripper,
 	accessToken string,
 	link string,
-	f *os.File,
+	dst io.Writer,
+	buffer []byte,
 ) (err error) {
 	req, err := http.NewRequestWithContext(
 		ctx,
@@ -322,7 +330,7 @@ func (d *dashStream) downloadSegment(
 		return fmt.Errorf("unexpected response code %d with body: %s", code, string(respBytes))
 	}
 
-	n, copyErr := io.Copy(f, resp.Body)
+	n, copyErr := io.CopyBuffer(dst, resp.Body, buffer)
 	if nil != copyErr {
 		logger.Error().Err(copyErr).Msg("Failed to write track segment to file")
 		return fmt.Errorf("write track segment to file: %w", copyErr)
