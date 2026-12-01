@@ -2,6 +2,7 @@ package auth
 
 import (
 	"encoding/base64"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -9,7 +10,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/goccy/go-json"
 	"github.com/rs/zerolog"
 
 	"github.com/xeptore/tidalgram/tidal/fs"
@@ -91,7 +91,7 @@ func extractExpiresAt(accessToken string) (time.Time, error) {
 	}
 	payload := strings.NewReader(splits[1])
 	dec := base64.NewDecoder(base64.RawURLEncoding, payload)
-	if err := json.NewDecoder(dec).Decode(&obj); nil != err {
+	if err := json.UnmarshalRead(dec, &obj); nil != err {
 		return time.Time{}, fmt.Errorf("decode access token payload: %v", err)
 	}
 

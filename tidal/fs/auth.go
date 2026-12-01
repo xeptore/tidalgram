@@ -1,12 +1,12 @@
 package fs
 
 import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-
-	"github.com/goccy/go-json"
 )
 
 type AuthFile string
@@ -37,9 +37,7 @@ func (f AuthFile) Read() (c *AuthFileContent, err error) {
 		}
 	}()
 
-	dec := json.NewDecoder(file)
-	dec.DisallowUnknownFields()
-	if err := dec.DecodeWithOption(&c, json.DecodeFieldPriorityFirstWin()); nil != err {
+	if err := json.UnmarshalRead(file, &c, json.RejectUnknownMembers(true)); nil != err {
 		return nil, fmt.Errorf("decode token file contents: %v", err)
 	}
 
@@ -57,7 +55,7 @@ func (f AuthFile) Write(c AuthFileContent) (err error) {
 		}
 	}()
 
-	if err := json.NewEncoder(file).EncodeWithOption(c); nil != err {
+	if err := json.MarshalEncode(jsontext.NewEncoder(file), c); nil != err {
 		return fmt.Errorf("encode token file: %v", err)
 	}
 

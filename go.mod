@@ -7,7 +7,6 @@ require (
 	github.com/PaulSonOfLars/gotgbot/v2 v2.0.0-rc.37
 	github.com/cenkalti/backoff/v4 v4.3.0
 	github.com/gabriel-vasile/mimetype v1.4.16
-	github.com/goccy/go-json v0.12.0
 	github.com/gotd/contrib v0.26.0
 	github.com/gotd/td v0.166.1
 	github.com/jedib0t/go-pretty/v6 v6.9.3
@@ -19,7 +18,6 @@ require (
 	github.com/sethvargo/go-retry v0.7.0
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/stretchr/testify v1.12.1
-	github.com/tidwall/gjson v1.20.7
 	github.com/urfave/cli/v3 v3.14.0
 	go.etcd.io/bbolt v1.5.0
 	golang.org/x/exp v0.0.0-20261113113407-e3970619a1a4
@@ -56,8 +54,6 @@ require (
 	github.com/rivo/uniseg v0.4.7 // indirect
 	github.com/segmentio/asm v1.2.1 // indirect
 	github.com/shopspring/decimal v1.6.0 // indirect
-	github.com/tidwall/match v1.2.0 // indirect
-	github.com/tidwall/pretty v1.3.0 // indirect
 	github.com/yuin/goldmark v1.8.7 // indirect
 	go.opentelemetry.io/otel v1.47.0 // indirect
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect

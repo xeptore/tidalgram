@@ -2,10 +2,10 @@ package telegram
 
 import (
 	"bytes"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 
-	"github.com/goccy/go-json"
 	"go.etcd.io/bbolt"
 )
 

@@ -1,12 +1,11 @@
 package httputil
 
 import (
+	"encoding/json/v2"
 	"encoding/xml"
 	"fmt"
 	"net/http"
 	"slices"
-
-	"github.com/goccy/go-json"
 )
 
 func IsTokenExpiredResponse(b []byte) (bool, error) {

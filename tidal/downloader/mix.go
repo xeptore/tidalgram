@@ -2,6 +2,7 @@ package downloader
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -11,10 +12,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/goccy/go-json"
 	"github.com/rs/zerolog"
 	"github.com/samber/lo"
-	"github.com/tidwall/gjson"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/xeptore/tidalgram/httputil"
@@ -279,21 +278,19 @@ func (d *Downloader) getMixMeta(
 		return nil, fmt.Errorf("read 200 response body: %w", err)
 	}
 
-	if !gjson.ValidBytes(respBytes) {
-		logger.Error().Bytes("response_body", respBytes).Msg("Invalid mix info response json")
-		return nil, fmt.Errorf("invalid mix info response json: %v", err)
+	var body struct {
+		Title *string `json:"title"`
 	}
-
-	var title string
-	switch titleKey := gjson.GetBytes(respBytes, "title"); titleKey.Type { //nolint:exhaustive
-	case gjson.String:
-		title = titleKey.Str
-	default:
+	if err := json.Unmarshal(respBytes, &body); nil != err {
+		logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Invalid mix info response json")
+		return nil, fmt.Errorf("decode mix info response: %w", err)
+	}
+	if nil == body.Title {
 		logger.Error().Bytes("response_body", respBytes).Msg("Unexpected mix info response")
 		return nil, fmt.Errorf("unexpected mix info response: %s", string(respBytes))
 	}
 
-	return &MixMeta{Title: title}, nil
+	return &MixMeta{Title: *body.Title}, nil
 }
 
 type MixMeta struct {

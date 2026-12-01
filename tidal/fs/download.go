@@ -1,12 +1,12 @@
 package fs
 
 import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-
-	"github.com/goccy/go-json"
 
 	"github.com/xeptore/tidalgram/tidal/types"
 )
@@ -242,7 +242,7 @@ func readInfoFile[T any](file InfoFile[T]) (t *T, err error) {
 	}()
 
 	var out T
-	if err := json.NewDecoder(f).Decode(&out); nil != err {
+	if err := json.UnmarshalRead(f, &out); nil != err {
 		return nil, fmt.Errorf("decode info file contents: %v", err)
 	}
 
@@ -272,7 +272,7 @@ func writeInfoFile[T any](file InfoFile[T], obj any) (err error) {
 		}
 	}()
 
-	if err := json.NewEncoder(f).Encode(obj); nil != err {
+	if err := json.MarshalEncode(jsontext.NewEncoder(f), obj, json.FormatNilSliceAsNull(true)); nil != err {
 		return fmt.Errorf("write info content: %v", err)
 	}
 

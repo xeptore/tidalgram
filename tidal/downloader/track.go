@@ -3,6 +3,8 @@ package downloader
 import (
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -15,10 +17,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/goccy/go-json"
 	"github.com/rs/zerolog"
 	"github.com/samber/lo"
-	"github.com/tidwall/gjson"
 
 	"github.com/xeptore/tidalgram/cache"
 	"github.com/xeptore/tidalgram/httputil"
@@ -727,19 +727,27 @@ func (d *Downloader) downloadTrackLyrics(
 		return "", fmt.Errorf("read 200 response body: %w", err)
 	}
 
-	if !gjson.ValidBytes(respBytes) {
-		logger.Error().Bytes("response_body", respBytes).Msg("Invalid track lyrics 200 response json")
-		return "", fmt.Errorf("invalid track lyrics 200 response json: %v", err)
+	var body struct {
+		Subtitles jsontext.Value `json:"subtitles"`
+		Lyrics    jsontext.Value `json:"lyrics"`
+	}
+	if err := json.Unmarshal(respBytes, &body); nil != err {
+		logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Invalid track lyrics 200 response json")
+		return "", fmt.Errorf("decode track lyrics response: %w", err)
+	}
+
+	value := body.Subtitles
+	if value.Kind() != '"' {
+		value = body.Lyrics
+	}
+	if value.Kind() != '"' {
+		logger.Error().Bytes("response_body", respBytes).Msg("Unexpected track lyrics 200 response")
+		return "", fmt.Errorf("unexpected track lyrics 200 response: %s", string(respBytes))
 	}
 
 	var lyrics string
-	if lyricsKey := gjson.GetBytes(respBytes, "subtitles"); lyricsKey.Type == gjson.String {
-		lyrics = lyricsKey.Str
-	} else if lyricsKey := gjson.GetBytes(respBytes, "lyrics"); lyricsKey.Type == gjson.String {
-		lyrics = lyricsKey.Str
-	} else {
-		logger.Error().Bytes("response_body", respBytes).Msg("Unexpected track lyrics 200 response")
-		return "", fmt.Errorf("unexpected track lyrics 200 response: %s", string(respBytes))
+	if err := json.Unmarshal(value, &lyrics); nil != err {
+		return "", fmt.Errorf("decode track lyrics: %w", err)
 	}
 
 	return lyrics, nil

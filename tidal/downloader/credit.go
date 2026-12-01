@@ -2,16 +2,16 @@ package downloader
 
 import (
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"strconv"
 
-	"github.com/goccy/go-json"
 	"github.com/rs/zerolog"
 	"github.com/samber/lo"
-	"github.com/tidwall/gjson"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/xeptore/tidalgram/tidal/types"
@@ -215,15 +215,35 @@ func (d *Downloader) getArtistCreditsPagePath(
 		return "", fmt.Errorf("get artist credits page: %w", err)
 	}
 
-	value := gjson.GetBytes(respBytes, "rows.1.modules.0.pagedList.dataApiPath")
-	if !value.Exists() {
+	var body struct {
+		Rows []struct {
+			Modules []struct {
+				PagedList struct {
+					DataAPIPath jsontext.Value `json:"dataApiPath"`
+				} `json:"pagedList"`
+			} `json:"modules"`
+		} `json:"rows"`
+	}
+	if err := json.Unmarshal(respBytes, &body); nil != err {
+		return "", fmt.Errorf("decode artist credits page response: %w", err)
+	}
+	if len(body.Rows) < 2 || len(body.Rows[1].Modules) == 0 {
 		return "", errors.New("artist credits page response does not contain data API path")
 	}
-	if value.Type != gjson.String {
+
+	value := body.Rows[1].Modules[0].PagedList.DataAPIPath
+	if len(value) == 0 {
+		return "", errors.New("artist credits page response does not contain data API path")
+	}
+	if value.Kind() != '"' {
 		return "", errors.New("unexpected artist credits page response: data API path is not a string")
 	}
+	var path string
+	if err := json.Unmarshal(value, &path); nil != err {
+		return "", fmt.Errorf("decode artist credits page data API path: %w", err)
+	}
 
-	parsedPath, err := url.Parse(value.Str)
+	parsedPath, err := url.Parse(path)
 	if nil != err {
 		return "", fmt.Errorf("parse artist credits page data API path: %w", err)
 	}
