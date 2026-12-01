@@ -2,7 +2,6 @@ package bot
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -94,10 +93,7 @@ func New(ctx context.Context, logger zerolog.Logger, conf config.Bot) (*Bot, err
 		},
 		MaxRoutines: 10,
 	})
-	updater := ext.NewUpdater(&joiningDispatcher{
-		Dispatcher: dispatcher,
-		done:       make(chan struct{}),
-	}, nil)
+	updater := ext.NewUpdater(newJoiningDispatcher(dispatcher.Start, dispatcher.Stop), nil)
 
 	return &Bot{
 		bot:        b,
@@ -112,20 +108,28 @@ func New(ctx context.Context, logger zerolog.Logger, conf config.Bot) (*Bot, err
 
 // joiningDispatcher waits for the update reader to finish registering work before
 // Dispatcher.Stop waits for handlers. The updater closes updates before calling Stop.
-type joiningDispatcher struct {
-	*ext.Dispatcher
-
-	done chan struct{}
+type joiningDispatcher[Update any] struct {
+	start func(*gotgbot.Bot, <-chan Update)
+	stop  func()
+	done  chan struct{}
 }
 
-func (d *joiningDispatcher) Start(b *gotgbot.Bot, updates <-chan json.RawMessage) {
+func newJoiningDispatcher[Update any](start func(*gotgbot.Bot, <-chan Update), stop func()) *joiningDispatcher[Update] {
+	return &joiningDispatcher[Update]{
+		start: start,
+		stop:  stop,
+		done:  make(chan struct{}),
+	}
+}
+
+func (d *joiningDispatcher[Update]) Start(b *gotgbot.Bot, updates <-chan Update) {
 	defer close(d.done)
-	d.Dispatcher.Start(b, updates)
+	d.start(b, updates)
 }
 
-func (d *joiningDispatcher) Stop() {
+func (d *joiningDispatcher[Update]) Stop() {
 	<-d.done
-	d.Dispatcher.Stop()
+	d.stop()
 }
 
 func fillAccount(b *gotgbot.Bot) Account {
