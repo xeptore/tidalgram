@@ -40,7 +40,7 @@ func TestAlbumVolumesPreserveEmptyVolumesAcrossFilteredPages(t *testing.T) {
 			}, nil
 		}),
 	}
-	volumes, err := d.getAlbumVolumes(
+	volumes, err := d.fetchAlbumVolumes(
 		t.Context(),
 		zerolog.Nop(),
 		"token",

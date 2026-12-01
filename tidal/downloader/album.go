@@ -40,7 +40,7 @@ func (d *Downloader) album(ctx context.Context, logger zerolog.Logger, id string
 	logger.Debug().Msg("Downloading album")
 
 	creds := d.auth.Credentials()
-	album, err := d.getAlbumMeta(
+	album, err := d.fetchAlbumMeta(
 		ctx,
 		logger,
 		creds.Token,
@@ -51,7 +51,7 @@ func (d *Downloader) album(ctx context.Context, logger zerolog.Logger, id string
 		return fmt.Errorf("get album meta: %w", err)
 	}
 
-	volumes, err := d.getAlbumVolumes(
+	volumes, err := d.fetchAlbumVolumes(
 		ctx,
 		logger,
 		creds.Token,
@@ -65,14 +65,14 @@ func (d *Downloader) album(ctx context.Context, logger zerolog.Logger, id string
 
 	albumFs := d.dir.Album(id)
 	if slices.ContainsFunc(volumes, func(tracks []AlbumTrackMeta) bool { return len(tracks) > 0 }) {
-		exists, statErr := albumFs.Cover.AlreadyDownloaded()
+		exists, statErr := albumFs.Cover.IsDownloaded()
 		if nil != statErr {
 			logger.Error().Err(statErr).Msg("Failed to check if track cover file exists")
 			return fmt.Errorf("check if track cover file exists: %v", statErr)
 		}
 
 		if !exists {
-			coverBytes, err := d.getCover(
+			coverBytes, err := d.fetchCover(
 				ctx,
 				logger,
 				creds.Token,
@@ -212,7 +212,7 @@ schedule:
 	return nil
 }
 
-func (d *Downloader) getAlbumVolumes(
+func (d *Downloader) fetchAlbumVolumes(
 	ctx context.Context,
 	logger zerolog.Logger,
 	accessToken,
@@ -226,11 +226,11 @@ func (d *Downloader) getAlbumVolumes(
 	volumes := make([][]AlbumTrackMeta, totalVolumes)
 	lastVolume := 1
 	query := trackPageQuery{
-		token:       accessToken,
-		country:     countryCode,
-		itemsURL:    fmt.Sprintf(albumItemsCreditsAPIFormat, id),
-		rejectCuts:  false,
-		readCredits: true,
+		token:             accessToken,
+		country:           countryCode,
+		itemsURL:          fmt.Sprintf(albumItemsCreditsAPIFormat, id),
+		rejectCuts:        false,
+		shouldReadCredits: true,
 	}
 	visit := func(track ListTrackMeta, credits TrackCreditsResponse) error {
 		volume := track.VolumeNumber
@@ -266,14 +266,14 @@ func (d *Downloader) getAlbumVolumes(
 	return volumes, nil
 }
 
-func (d *Downloader) getAlbumMeta(
+func (d *Downloader) fetchAlbumMeta(
 	ctx context.Context,
 	logger zerolog.Logger,
 	accessToken string,
 	countryCode string,
 	id string,
 ) (*types.AlbumMeta, error) {
-	cachedAlbumMeta, err := d.cache.AlbumsMeta.Fetch(
+	cachedAlbumMeta, err := d.cache.AlbumMetadata.Fetch(
 		ctx,
 		id,
 		cache.DefaultAlbumTTL,
@@ -304,13 +304,13 @@ func (d *Downloader) downloadAlbumMeta(
 	albumURL, err := url.JoinPath(fmt.Sprintf(albumAPIFormat, id))
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to join album base URL with album id")
-		return nil, fmt.Errorf("join album base URL with album id: %v", err)
+		return nil, fmt.Errorf("join album base url with album id: %v", err)
 	}
 
 	reqURL, err := url.Parse(albumURL)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to parse album URL")
-		return nil, fmt.Errorf("parse album URL: %v", err)
+		return nil, fmt.Errorf("parse album url: %v", err)
 	}
 
 	params := make(url.Values, 1)

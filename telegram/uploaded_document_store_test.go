@@ -37,11 +37,11 @@ func TestUploadedDocumentStoreReplacesPreviousTrackDigests(t *testing.T) {
 
 	reopened := openStorage(t, path)
 
-	_, ok, err := reopened.GetUploadedDocument("123", "digest-a")
+	_, ok, err := reopened.LookupUploadedDocument("123", "digest-a")
 	require.NoError(t, err)
 	require.False(t, ok)
 
-	got, ok, err := reopened.GetUploadedDocument("123", "digest-b")
+	got, ok, err := reopened.LookupUploadedDocument("123", "digest-b")
 	require.NoError(t, err)
 	require.True(t, ok)
 	require.Equal(t, second.ID, got.ID)
@@ -50,7 +50,7 @@ func TestUploadedDocumentStoreReplacesPreviousTrackDigests(t *testing.T) {
 	require.Equal(t, second.MessageID, got.MessageID)
 	require.Equal(t, second.Peer, got.Peer)
 
-	kept, ok, err := reopened.GetUploadedDocument("999", "digest-a")
+	kept, ok, err := reopened.LookupUploadedDocument("999", "digest-a")
 	require.NoError(t, err)
 	require.True(t, ok)
 	require.Equal(t, otherTrack.ID, kept.ID)
@@ -69,7 +69,7 @@ func TestUploadedDocumentStoreUpdatesSameDigest(t *testing.T) {
 	require.NoError(t, storage.PutUploadedDocument("123", "digest-a", original))
 	require.NoError(t, storage.PutUploadedDocument("123", "digest-a", refreshed))
 
-	got, ok, err := storage.GetUploadedDocument("123", "digest-a")
+	got, ok, err := storage.LookupUploadedDocument("123", "digest-a")
 	require.NoError(t, err)
 	require.True(t, ok)
 	require.Equal(t, []byte("fresh-ref"), got.FileReference)
@@ -87,7 +87,7 @@ func TestUploadedDocumentStoreRejectsEmptyFileReference(t *testing.T) {
 	err := storage.PutUploadedDocument("123", "digest-a", doc)
 	require.ErrorContains(t, err, "file reference is empty")
 
-	_, ok, err := storage.GetUploadedDocument("123", "digest-a")
+	_, ok, err := storage.LookupUploadedDocument("123", "digest-a")
 	require.NoError(t, err)
 	require.False(t, ok)
 }

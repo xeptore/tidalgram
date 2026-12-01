@@ -184,7 +184,7 @@ func historyMessages(result tg.MessagesMessagesClass) ([]tg.MessageClass, error)
 	case *tg.MessagesChannelMessages:
 		return result.Messages, nil
 	case *tg.MessagesMessagesNotModified:
-		return nil, errors.New("telegram returned messagesNotModified")
+		return nil, errors.New("telegram returned a messages-not-modified result")
 	default:
 		return nil, fmt.Errorf("unexpected telegram messages result %T", result)
 	}

@@ -48,7 +48,7 @@ type TrackMeta struct {
 
 func (d *Downloader) track(ctx context.Context, logger zerolog.Logger, id string) (err error) {
 	creds := d.auth.Credentials()
-	track, err := d.getTrackMeta(
+	track, err := d.fetchTrackMeta(
 		ctx,
 		logger,
 		creds.Token,
@@ -60,14 +60,14 @@ func (d *Downloader) track(ctx context.Context, logger zerolog.Logger, id string
 	}
 
 	trackFs := d.dir.Track(id)
-	exists, statErr := trackFs.Cover.AlreadyDownloaded()
+	exists, statErr := trackFs.Cover.IsDownloaded()
 	if nil != statErr {
 		logger.Error().Err(statErr).Msg("Failed to check if track cover exists")
 		return fmt.Errorf("check if track cover exists: %v", statErr)
 	}
 
 	if !exists {
-		coverBytes, err := d.getCover(
+		coverBytes, err := d.fetchCover(
 			ctx,
 			logger,
 			creds.Token,
@@ -95,7 +95,7 @@ func (d *Downloader) track(ctx context.Context, logger zerolog.Logger, id string
 			return types.StoredTrack{}, fmt.Errorf("download track: %w", err)
 		}
 
-		trackCredits, err := d.getTrackCredits(
+		trackCredits, err := d.fetchTrackCredits(
 			ctx,
 			logger,
 			creds.Token,
@@ -116,7 +116,7 @@ func (d *Downloader) track(ctx context.Context, logger zerolog.Logger, id string
 			return types.StoredTrack{}, fmt.Errorf("download track lyrics: %w", err)
 		}
 
-		album, err := d.getAlbumMeta(
+		album, err := d.fetchAlbumMeta(
 			ctx,
 			logger,
 			creds.Token,
@@ -171,7 +171,7 @@ func (d *Downloader) track(ctx context.Context, logger zerolog.Logger, id string
 	})
 }
 
-func (d *Downloader) getTrackMeta(
+func (d *Downloader) fetchTrackMeta(
 	ctx context.Context,
 	logger zerolog.Logger,
 	accessToken string,
@@ -366,7 +366,7 @@ func (d *Downloader) downloadTrack(
 ) (ext string, quality string, err error) {
 	logger = logger.With().Str("file_name", fileName).Logger()
 
-	stream, ext, quality, err := d.getStream(
+	stream, ext, quality, err := d.fetchStream(
 		ctx,
 		logger,
 		accessToken,
@@ -376,7 +376,7 @@ func (d *Downloader) downloadTrack(
 		return "", "", fmt.Errorf("get track stream: %w", err)
 	}
 
-	timer := time.NewTimer(ratelimit.TrackDownloadSleepMS())
+	timer := time.NewTimer(ratelimit.TrackDownloadDelay())
 	defer timer.Stop()
 	select {
 	case <-timer.C:
@@ -397,7 +397,7 @@ func (d *Downloader) downloadTrack(
 	return ext, quality, nil
 }
 
-func (d *Downloader) getTrackCredits(
+func (d *Downloader) fetchTrackCredits(
 	ctx context.Context,
 	logger zerolog.Logger,
 	accessToken string,
@@ -435,7 +435,7 @@ func (d *Downloader) downloadTrackCredits(
 	pageURL, err := url.Parse(fmt.Sprintf(trackCreditsAPIFormat, id))
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to parse track credits URL")
-		return nil, fmt.Errorf("parse track credits URL: %v", err)
+		return nil, fmt.Errorf("parse track credits url: %v", err)
 	}
 	pageURL.RawQuery = reqParams.Encode()
 
@@ -461,7 +461,7 @@ func (d *Downloader) downloadTrackCredits(
 		pageURL, err = absoluteOpenAPIURL(next)
 		if nil != err {
 			logger.Error().Err(err).Str("next", next).Msg("Failed to resolve track credits next page URL")
-			return nil, fmt.Errorf("resolve track credits next page URL: %v", err)
+			return nil, fmt.Errorf("resolve track credits next page url: %v", err)
 		}
 	}
 
@@ -606,7 +606,7 @@ func absoluteOpenAPIURL(pathAndQuery string) (*url.URL, error) {
 	if strings.HasPrefix(pathAndQuery, "https://") || strings.HasPrefix(pathAndQuery, "http://") {
 		u, err := url.Parse(pathAndQuery)
 		if nil != err {
-			return nil, fmt.Errorf("parse absolute openapi URL: %w", err)
+			return nil, fmt.Errorf("parse absolute openapi url: %w", err)
 		}
 
 		return u, nil
@@ -617,7 +617,7 @@ func absoluteOpenAPIURL(pathAndQuery string) (*url.URL, error) {
 
 	u, err := url.Parse(openAPIBaseURL + pathAndQuery)
 	if nil != err {
-		return nil, fmt.Errorf("parse openapi URL: %w", err)
+		return nil, fmt.Errorf("parse openapi url: %w", err)
 	}
 
 	return u, nil
@@ -738,7 +738,7 @@ func (d *Downloader) downloadTrackLyrics(
 	reqURL, err := url.Parse(trackLyricsURL)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to parse track lyrics URL")
-		return "", fmt.Errorf("parse track lyrics URL %s: %v", trackLyricsURL, err)
+		return "", fmt.Errorf("parse track lyrics url %s: %v", trackLyricsURL, err)
 	}
 
 	reqParams := make(url.Values, 2)

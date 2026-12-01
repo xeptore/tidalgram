@@ -23,12 +23,12 @@ import (
 
 const dashChunkConcurrency = 4
 
-type DashTrackStream struct {
+type dashStream struct {
 	Info            mpd.StreamInfo
 	DownloadTimeout time.Duration
 }
 
-func (d *DashTrackStream) saveTo(
+func (d *dashStream) saveTo(
 	ctx context.Context,
 	logger zerolog.Logger,
 	transport http.RoundTripper,
@@ -161,7 +161,7 @@ func writeChunkToTrackFile(ctx context.Context, f *os.File, logger zerolog.Logge
 	return nil
 }
 
-func (d *DashTrackStream) downloadChunk(
+func (d *dashStream) downloadChunk(
 	ctx context.Context,
 	logger zerolog.Logger,
 	transport http.RoundTripper,
@@ -210,7 +210,7 @@ func (d *DashTrackStream) downloadChunk(
 	return nil
 }
 
-func (d *DashTrackStream) downloadSegment(
+func (d *dashStream) downloadSegment(
 	ctx context.Context,
 	logger zerolog.Logger,
 	transport http.RoundTripper,

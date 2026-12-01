@@ -22,7 +22,7 @@ import (
 
 func (d *Downloader) mix(ctx context.Context, logger zerolog.Logger, id string) error {
 	creds := d.auth.Credentials()
-	mix, err := d.getMixMeta(
+	mix, err := d.fetchMixMeta(
 		ctx,
 		logger,
 		creds.Token,
@@ -33,7 +33,7 @@ func (d *Downloader) mix(ctx context.Context, logger zerolog.Logger, id string) 
 		return fmt.Errorf("get mix meta: %w", err)
 	}
 
-	tracks, err := d.getMixTracks(
+	tracks, err := d.fetchMixTracks(
 		ctx,
 		logger,
 		creds.Token,
@@ -71,14 +71,14 @@ func (d *Downloader) mix(ctx context.Context, logger zerolog.Logger, id string) 
 
 			trackFs := mixFs.Track(track.ID)
 
-			exists, statErr := trackFs.Cover.AlreadyDownloaded()
+			exists, statErr := trackFs.Cover.IsDownloaded()
 			if nil != statErr {
 				logger.Error().Err(statErr).Msg("Failed to check if track cover exists")
 				return fmt.Errorf("check if track cover exists: %v", statErr)
 			}
 
 			if !exists {
-				coverBytes, err := d.getCover(
+				coverBytes, err := d.fetchCover(
 					wgctx,
 					logger,
 					creds.Token,
@@ -106,7 +106,7 @@ func (d *Downloader) mix(ctx context.Context, logger zerolog.Logger, id string) 
 					return types.StoredTrack{}, fmt.Errorf("download track: %w", err)
 				}
 
-				trackCredits, err := d.getTrackCredits(
+				trackCredits, err := d.fetchTrackCredits(
 					wgctx,
 					logger,
 					creds.Token,
@@ -127,7 +127,7 @@ func (d *Downloader) mix(ctx context.Context, logger zerolog.Logger, id string) 
 					return types.StoredTrack{}, fmt.Errorf("download track lyrics: %w", err)
 				}
 
-				album, err := d.getAlbumMeta(
+				album, err := d.fetchAlbumMeta(
 					wgctx,
 					logger,
 					creds.Token,
@@ -202,7 +202,7 @@ func (d *Downloader) mix(ctx context.Context, logger zerolog.Logger, id string) 
 	return nil
 }
 
-func (d *Downloader) getMixMeta(
+func (d *Downloader) fetchMixMeta(
 	ctx context.Context,
 	logger zerolog.Logger,
 	accessToken string,
@@ -213,7 +213,7 @@ func (d *Downloader) getMixMeta(
 	reqURL, err := url.Parse(mixInfoURL)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to parse mix info URL")
-		return nil, fmt.Errorf("parse mix info URL: %v", err)
+		return nil, fmt.Errorf("parse mix info url: %v", err)
 	}
 
 	reqParams := make(url.Values, 4)
@@ -359,7 +359,7 @@ type MixMeta struct {
 	Title string
 }
 
-func (d *Downloader) getMixTracks(
+func (d *Downloader) fetchMixTracks(
 	ctx context.Context,
 	logger zerolog.Logger,
 	accessToken string,
@@ -368,11 +368,11 @@ func (d *Downloader) getMixTracks(
 ) ([]ListTrackMeta, error) {
 	var tracks []ListTrackMeta
 	query := trackPageQuery{
-		token:       accessToken,
-		country:     countryCode,
-		itemsURL:    fmt.Sprintf(mixItemsAPIFormat, id),
-		rejectCuts:  false,
-		readCredits: false,
+		token:             accessToken,
+		country:           countryCode,
+		itemsURL:          fmt.Sprintf(mixItemsAPIFormat, id),
+		rejectCuts:        false,
+		shouldReadCredits: false,
 	}
 	visit := func(track ListTrackMeta, _ TrackCreditsResponse) error {
 		tracks = append(tracks, track)

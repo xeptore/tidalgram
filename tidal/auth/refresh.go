@@ -40,7 +40,7 @@ func (a *Auth) refreshToken(ctx context.Context, logger zerolog.Logger) (creds *
 	reqURL, err := url.JoinPath(baseURL, "/token")
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to join base URL and token path")
-		return nil, fmt.Errorf("join base URL and token path: %v", err)
+		return nil, fmt.Errorf("join base url and token path: %v", err)
 	}
 
 	existingCreds := a.credentials.Load()

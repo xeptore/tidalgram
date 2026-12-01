@@ -63,12 +63,12 @@ type albumTrack struct {
 }
 
 type albumSlot struct {
-	index          int
-	track          albumTrack
-	digest         string
-	cached         *UploadedDocument
-	media          message.MultiMediaOption
-	cacheAfterSend bool
+	index                int
+	track                albumTrack
+	digest               string
+	cached               *UploadedDocument
+	media                message.MultiMediaOption
+	shouldCacheAfterSend bool
 }
 
 type sentAlbumDocument struct {
@@ -127,18 +127,18 @@ func (u *Uploader) sendAlbumTracks(
 			return fmt.Errorf("hash track audio: %w", err)
 		}
 
-		uploaded, ok, err := u.docCache.GetUploadedDocument(tracks[i].id, digest)
+		uploaded, ok, err := u.docCache.LookupUploadedDocument(tracks[i].id, digest)
 		if nil != err {
-			return fmt.Errorf("read cached Telegram document: %w", err)
+			return fmt.Errorf("read cached telegram document: %w", err)
 		}
 
 		slots[i] = albumSlot{
-			index:          i,
-			track:          tracks[i],
-			digest:         digest,
-			cached:         nil,
-			media:          nil,
-			cacheAfterSend: false,
+			index:                i,
+			track:                tracks[i],
+			digest:               digest,
+			cached:               nil,
+			media:                nil,
+			shouldCacheAfterSend: false,
 		}
 		if !ok {
 			needsUpload = true
@@ -225,7 +225,7 @@ func (u *Uploader) prepareAlbumSlots(
 			}
 
 			slots[i].media = media
-			slots[i].cacheAfterSend = true
+			slots[i].shouldCacheAfterSend = true
 
 			return nil
 		})
@@ -265,7 +265,7 @@ func (u *Uploader) dispatchAlbum(
 
 		updates, err = u.sendAlbumSlots(ctx, slots)
 		if nil != err {
-			return fmt.Errorf("send album after refreshing Telegram documents: %w", err)
+			return fmt.Errorf("send album after refreshing telegram documents: %w", err)
 		}
 	}
 
@@ -319,14 +319,14 @@ func (u *Uploader) refreshAlbumSlots(
 
 			slots[i].cached = nil
 			slots[i].media = media
-			slots[i].cacheAfterSend = true
+			slots[i].shouldCacheAfterSend = true
 
 			continue
 		}
 
 		slots[i].cached = refreshed
 		slots[i].media = u.cachedAlbumMedia(slots[i])
-		slots[i].cacheAfterSend = false
+		slots[i].shouldCacheAfterSend = false
 	}
 
 	return nil
@@ -341,7 +341,7 @@ func (u *Uploader) rememberAlbumUploads(logger zerolog.Logger, slots []albumSlot
 
 	used := make([]bool, len(sent))
 	for i := range slots {
-		if !slots[i].cacheAfterSend {
+		if !slots[i].shouldCacheAfterSend {
 			continue
 		}
 

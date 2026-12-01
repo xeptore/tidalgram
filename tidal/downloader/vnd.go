@@ -19,14 +19,14 @@ import (
 	"github.com/xeptore/tidalgram/tidal/auth"
 )
 
-type VndTrackStream struct {
+type VNDTrackStream struct {
 	URL                      string
 	DownloadTimeout          time.Duration
 	GetTrackFileSizeTimeout  time.Duration
 	VNDTrackPartsConcurrency int
 }
 
-func (v *VndTrackStream) saveTo(
+func (v *VNDTrackStream) saveTo(
 	ctx context.Context,
 	logger zerolog.Logger,
 	transport http.RoundTripper,
@@ -151,7 +151,7 @@ func (v *VndTrackStream) saveTo(
 	return nil
 }
 
-func (v *VndTrackStream) fileSize(
+func (v *VNDTrackStream) fileSize(
 	ctx context.Context,
 	logger zerolog.Logger,
 	transport http.RoundTripper,
@@ -288,14 +288,14 @@ func (v *VndTrackStream) fileSize(
 }
 
 type VNDManifest struct {
-	MimeType       string   `json:"mimeType"`
+	MIMEType       string   `json:"mimeType"`
 	Codec          string   `json:"codecs"`
 	KeyID          *string  `json:"keyId"`
 	EncryptionType string   `json:"encryptionType"`
 	URLs           []string `json:"urls"`
 }
 
-func (v *VndTrackStream) downloadChunkRange(
+func (v *VNDTrackStream) downloadChunkRange(
 	ctx context.Context,
 	logger zerolog.Logger,
 	transport http.RoundTripper,

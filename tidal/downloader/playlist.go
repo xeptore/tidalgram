@@ -22,7 +22,7 @@ import (
 
 func (d *Downloader) playlist(ctx context.Context, logger zerolog.Logger, id string) error {
 	creds := d.auth.Credentials()
-	playlist, err := d.getPlaylistMeta(
+	playlist, err := d.fetchPlaylistMeta(
 		ctx,
 		logger,
 		creds.Token,
@@ -33,7 +33,7 @@ func (d *Downloader) playlist(ctx context.Context, logger zerolog.Logger, id str
 		return fmt.Errorf("get playlist meta: %w", err)
 	}
 
-	tracks, err := d.getPlaylistTracks(
+	tracks, err := d.fetchPlaylistTracks(
 		ctx,
 		logger,
 		creds.Token,
@@ -71,14 +71,14 @@ func (d *Downloader) playlist(ctx context.Context, logger zerolog.Logger, id str
 
 			trackFs := playlistFs.Track(track.ID)
 
-			exists, statErr := trackFs.Cover.AlreadyDownloaded()
+			exists, statErr := trackFs.Cover.IsDownloaded()
 			if nil != statErr {
 				logger.Error().Err(statErr).Msg("Failed to check if track cover exists")
 				return fmt.Errorf("check if track cover exists: %v", statErr)
 			}
 
 			if !exists {
-				coverBytes, err := d.getCover(
+				coverBytes, err := d.fetchCover(
 					wgctx,
 					logger,
 					creds.Token,
@@ -105,7 +105,7 @@ func (d *Downloader) playlist(ctx context.Context, logger zerolog.Logger, id str
 					return types.StoredTrack{}, fmt.Errorf("download track: %w", err)
 				}
 
-				trackCredits, err := d.getTrackCredits(
+				trackCredits, err := d.fetchTrackCredits(
 					wgctx,
 					logger,
 					creds.Token,
@@ -126,7 +126,7 @@ func (d *Downloader) playlist(ctx context.Context, logger zerolog.Logger, id str
 					return types.StoredTrack{}, fmt.Errorf("download track lyrics: %w", err)
 				}
 
-				album, err := d.getAlbumMeta(
+				album, err := d.fetchAlbumMeta(
 					wgctx,
 					logger,
 					creds.Token,
@@ -206,7 +206,7 @@ func (d *Downloader) playlist(ctx context.Context, logger zerolog.Logger, id str
 	return nil
 }
 
-func (d *Downloader) getPlaylistMeta(
+func (d *Downloader) fetchPlaylistMeta(
 	ctx context.Context,
 	logger zerolog.Logger,
 	accessToken string,
@@ -216,13 +216,13 @@ func (d *Downloader) getPlaylistMeta(
 	playlistURL, err := url.JoinPath(fmt.Sprintf(playlistAPIFormat, id))
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to join playlist base URL with playlist id")
-		return nil, fmt.Errorf("join playlist base URL with playlist id: %v", err)
+		return nil, fmt.Errorf("join playlist base url with playlist id: %v", err)
 	}
 
 	reqURL, err := url.Parse(playlistURL)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to parse playlist URL")
-		return nil, fmt.Errorf("parse playlist URL: %v", err)
+		return nil, fmt.Errorf("parse playlist url: %v", err)
 	}
 
 	queryParams := make(url.Values, 1)
@@ -378,7 +378,7 @@ type PlaylistMeta struct {
 	EndYear   int
 }
 
-func (d *Downloader) getPlaylistTracks(
+func (d *Downloader) fetchPlaylistTracks(
 	ctx context.Context,
 	logger zerolog.Logger,
 	accessToken string,
@@ -387,11 +387,11 @@ func (d *Downloader) getPlaylistTracks(
 ) ([]ListTrackMeta, error) {
 	var tracks []ListTrackMeta
 	query := trackPageQuery{
-		token:       accessToken,
-		country:     countryCode,
-		itemsURL:    fmt.Sprintf(playlistItemsAPIFormat, id),
-		rejectCuts:  true,
-		readCredits: false,
+		token:             accessToken,
+		country:           countryCode,
+		itemsURL:          fmt.Sprintf(playlistItemsAPIFormat, id),
+		rejectCuts:        true,
+		shouldReadCredits: false,
 	}
 	visit := func(track ListTrackMeta, _ TrackCreditsResponse) error {
 		tracks = append(tracks, track)

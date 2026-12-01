@@ -123,8 +123,8 @@ func (d DownloadsDir) path() string {
 	return string(d)
 }
 
-func (m ArtistCredits) Track(id string) Track {
-	trackPath := filepath.Join(m.DirPath, id)
+func (a ArtistCredits) Track(id string) Track {
+	trackPath := filepath.Join(a.DirPath, id)
 
 	return Track{
 		Path:     trackPath,
@@ -137,7 +137,7 @@ type Cover struct {
 	Path string
 }
 
-func (c Cover) AlreadyDownloaded() (bool, error) {
+func (c Cover) IsDownloaded() (bool, error) {
 	return fileExists(c.Path)
 }
 

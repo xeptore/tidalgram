@@ -35,15 +35,15 @@ func newClientOptions(
 				Password: conf.Proxy.Password,
 			}
 		}
-		sock5, _ := proxy.SOCKS5(
+		socks5, _ := proxy.SOCKS5(
 			"tcp",
 			net.JoinHostPort(conf.Proxy.Host, strconv.Itoa(conf.Proxy.Port)),
 			proxyAuth,
 			proxy.Direct,
 		)
-		dc, ok := sock5.(proxy.ContextDialer)
+		dc, ok := socks5.(proxy.ContextDialer)
 		if !ok {
-			return nil, errors.New("failed to cast proxy to ContextDialer")
+			return nil, errors.New("proxy does not support context dialing")
 		}
 		dial = dc.DialContext
 	}
@@ -97,7 +97,7 @@ func newClientOptions(
 
 				return
 			}
-			if gate.Blocked() {
+			if gate.IsBlocked() {
 				logger.Debug().Err(err).Msg("Telegram connection was lost during transport flood cooldown")
 
 				return

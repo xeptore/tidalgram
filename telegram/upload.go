@@ -31,8 +31,8 @@ import (
 const MaxPartSize = constant.UploadMaxPartSize
 
 var (
-	ErrUnauthorized = errors.New("unauthorized")
-	ErrPeerNotFound = errors.New("peer not found")
+	ErrUnauthorized = errors.New("telegram: unauthorized")
+	ErrPeerNotFound = errors.New("telegram: peer not found")
 )
 
 type Uploader struct {
@@ -293,9 +293,10 @@ func (u *Uploader) Upload(
 		return errors.New("artist links are not supported")
 	case types.LinkKindArtist:
 		return errors.New("artist links are not supported")
-	default:
-		panic(fmt.Sprintf("unknown link kind: %s", link.Kind))
+	case types.LinkKindUnknown:
 	}
+
+	panic(fmt.Sprintf("unknown link kind: %s", link.Kind))
 }
 
 func (u *Uploader) newUploader() *uploader.Uploader {

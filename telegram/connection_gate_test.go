@@ -22,7 +22,7 @@ func TestConnectionGateCoalescesTransportFloods(t *testing.T) {
 	assert.True(t, firstStarted)
 	assert.False(t, secondStarted)
 	assert.Equal(t, firstUntil, secondUntil)
-	assert.True(t, gate.Blocked())
+	assert.True(t, gate.IsBlocked())
 }
 
 func TestConnectionGateWaitHonorsContext(t *testing.T) {

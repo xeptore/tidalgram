@@ -226,9 +226,10 @@ func (u *Uploader) fetchUploadedMessage(
 		}
 
 		return result, nil
-	default:
-		return nil, fmt.Errorf("unsupported telegram peer kind %d", uploaded.Peer.Kind)
+	case PeerKindUnknown:
 	}
+
+	return nil, fmt.Errorf("unsupported telegram peer kind %d", uploaded.Peer.Kind)
 }
 
 func logUnexpected(logger zerolog.Logger, err error, msg string) {

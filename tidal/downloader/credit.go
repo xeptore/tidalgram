@@ -20,7 +20,7 @@ import (
 func (d *Downloader) artistCredits(ctx context.Context, logger zerolog.Logger, id string) error {
 	creds := d.auth.Credentials()
 
-	tracks, err := d.getArtistCreditsTracks(
+	tracks, err := d.fetchArtistCreditsTracks(
 		ctx,
 		logger,
 		creds.Token,
@@ -58,14 +58,14 @@ func (d *Downloader) artistCredits(ctx context.Context, logger zerolog.Logger, i
 
 			trackFs := creditsFs.Track(track.ID)
 
-			exists, statErr := trackFs.Cover.AlreadyDownloaded()
+			exists, statErr := trackFs.Cover.IsDownloaded()
 			if nil != statErr {
 				logger.Error().Err(statErr).Msg("Failed to check if track cover exists")
 				return fmt.Errorf("check if track cover exists: %v", statErr)
 			}
 
 			if !exists {
-				coverBytes, err := d.getCover(
+				coverBytes, err := d.fetchCover(
 					wgctx,
 					logger,
 					creds.Token,
@@ -93,7 +93,7 @@ func (d *Downloader) artistCredits(ctx context.Context, logger zerolog.Logger, i
 					return types.StoredTrack{}, fmt.Errorf("download track: %w", err)
 				}
 
-				trackCredits, err := d.getTrackCredits(
+				trackCredits, err := d.fetchTrackCredits(
 					wgctx,
 					logger,
 					creds.Token,
@@ -114,7 +114,7 @@ func (d *Downloader) artistCredits(ctx context.Context, logger zerolog.Logger, i
 					return types.StoredTrack{}, fmt.Errorf("download track lyrics: %w", err)
 				}
 
-				album, err := d.getAlbumMeta(
+				album, err := d.fetchAlbumMeta(
 					wgctx,
 					logger,
 					creds.Token,
@@ -188,7 +188,7 @@ func (d *Downloader) artistCredits(ctx context.Context, logger zerolog.Logger, i
 	return nil
 }
 
-func (d *Downloader) getArtistCreditsTracks(
+func (d *Downloader) fetchArtistCreditsTracks(
 	ctx context.Context,
 	logger zerolog.Logger,
 	accessToken string,
@@ -197,7 +197,7 @@ func (d *Downloader) getArtistCreditsTracks(
 ) ([]ListTrackMeta, error) {
 	var tracks []ListTrackMeta
 
-	pagePath, err := d.getArtistCreditsPagePath(
+	pagePath, err := d.fetchArtistCreditsPagePath(
 		ctx,
 		logger,
 		accessToken,
@@ -235,7 +235,7 @@ func (d *Downloader) getArtistCreditsTracks(
 	return tracks, nil
 }
 
-func (d *Downloader) getArtistCreditsPagePath(
+func (d *Downloader) fetchArtistCreditsPagePath(
 	ctx context.Context,
 	logger zerolog.Logger,
 	accessToken,
@@ -244,7 +244,7 @@ func (d *Downloader) getArtistCreditsPagePath(
 ) (string, error) {
 	reqURL, err := url.Parse("https://tidal.com/v1/pages/contributor")
 	if nil != err {
-		return "", fmt.Errorf("parse artist credits page URL: %w", err)
+		return "", fmt.Errorf("parse artist credits page url: %w", err)
 	}
 	queryParams := url.Values{
 		"artistId":    []string{id},
@@ -277,24 +277,24 @@ func (d *Downloader) getArtistCreditsPagePath(
 		return "", fmt.Errorf("decode artist credits page response: %w", err)
 	}
 	if len(body.Rows) < 2 || len(body.Rows[1].Modules) == 0 {
-		return "", errors.New("artist credits page response does not contain data API path")
+		return "", errors.New("artist credits page response does not contain data api path")
 	}
 
 	value := body.Rows[1].Modules[0].PagedList.DataAPIPath
 	if len(value) == 0 {
-		return "", errors.New("artist credits page response does not contain data API path")
+		return "", errors.New("artist credits page response does not contain data api path")
 	}
 	if value.Kind() != '"' {
-		return "", errors.New("unexpected artist credits page response: data API path is not a string")
+		return "", errors.New("unexpected artist credits page response: data api path is not a string")
 	}
 	var path string
 	if err := json.Unmarshal(value, &path); nil != err {
-		return "", fmt.Errorf("decode artist credits page data API path: %w", err)
+		return "", fmt.Errorf("decode artist credits page data api path: %w", err)
 	}
 
 	parsedPath, err := url.Parse(path)
 	if nil != err {
-		return "", fmt.Errorf("parse artist credits page data API path: %w", err)
+		return "", fmt.Errorf("parse artist credits page data api path: %w", err)
 	}
 
 	return parsedPath.Path, nil
@@ -311,7 +311,7 @@ func (d *Downloader) artistCreditsTracksPage(
 ) (ts []ListTrackMeta, rem int, err error) {
 	urlPath, err := url.JoinPath("v1", pagePath)
 	if nil != err {
-		return nil, 0, fmt.Errorf("join artist credits tracks page URL path: %w", err)
+		return nil, 0, fmt.Errorf("join artist credits tracks page url path: %w", err)
 	}
 
 	artistCreditsURL := url.URL{ //nolint:exhaustruct_v5

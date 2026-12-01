@@ -13,7 +13,7 @@ import (
 // TrackMetaCache stores track metadata separately from Telegram media.
 // Keys are track:<trackID>:metadata. A write failure is not fatal.
 type TrackMetaCache interface {
-	Get(trackID string) (types.StoredTrack, bool)
+	Lookup(trackID string) (types.StoredTrack, bool)
 	Put(trackID string, meta types.StoredTrack) error
 }
 
@@ -21,7 +21,7 @@ type TrackMetaCache interface {
 // digest. Put replaces that digest and deletes every other digest for the
 // track. A write failure is not fatal after a successful send.
 type UploadedDocumentCache interface {
-	GetUploadedDocument(trackID string, digest string) (UploadedDocument, bool, error)
+	LookupUploadedDocument(trackID string, digest string) (UploadedDocument, bool, error)
 	PutUploadedDocument(trackID string, digest string, doc UploadedDocument) error
 }
 
@@ -45,9 +45,9 @@ type TrackUpload struct {
 	Info      types.StoredTrack
 }
 
-// TelegramSender uploads audio, resends a cached document, and refreshes an
+// TrackSender uploads audio, resends a cached document, and refreshes an
 // expired file reference from the message that contains it.
-type TelegramSender interface {
+type TrackSender interface {
 	SendUploadedDocument(
 		ctx context.Context,
 		logger zerolog.Logger,
@@ -77,14 +77,14 @@ type TrackService struct {
 	meta   TrackMetaCache
 	docs   UploadedDocumentCache
 	tracks TrackProvider
-	sender TelegramSender
+	sender TrackSender
 }
 
 var (
 	_ TrackMetaCache        = (*memoryTrackMetaCache)(nil)
 	_ UploadedDocumentCache = (*Storage)(nil)
 	_ TrackProvider         = (*downloadsTrackProvider)(nil)
-	_ TelegramSender        = (*Uploader)(nil)
+	_ TrackSender           = (*Uploader)(nil)
 )
 
 func NewTrackService(
@@ -92,7 +92,7 @@ func NewTrackService(
 	meta TrackMetaCache,
 	docs UploadedDocumentCache,
 	tracks TrackProvider,
-	sender TelegramSender,
+	sender TrackSender,
 ) *TrackService {
 	return &TrackService{
 		logger: logger,
@@ -113,7 +113,7 @@ func (s *TrackService) SendTrack(ctx context.Context, peer InputPeer, trackID st
 
 	logger := s.logger.With().Str("track_id", trackID).Logger()
 
-	meta, ok := s.meta.Get(trackID)
+	meta, ok := s.meta.Lookup(trackID)
 	if !ok {
 		fetched, err := s.tracks.TrackMeta(ctx, trackID)
 		if nil != err {
@@ -143,9 +143,9 @@ func (s *TrackService) SendTrack(ctx context.Context, peer InputPeer, trackID st
 		Info:      meta,
 	}
 
-	uploaded, ok, err := s.docs.GetUploadedDocument(trackID, digest)
+	uploaded, ok, err := s.docs.LookupUploadedDocument(trackID, digest)
 	if nil != err {
-		return fmt.Errorf("read cached Telegram document: %w", err)
+		return fmt.Errorf("read cached telegram document: %w", err)
 	}
 	if !ok {
 		// The bot runs one download job at a time, so a miss here is not single-flighted.
@@ -169,7 +169,7 @@ func (s *TrackService) SendTrack(ctx context.Context, peer InputPeer, trackID st
 		return nil
 	}
 	if !s.sender.IsFileReferenceError(err) {
-		return fmt.Errorf("send cached Telegram document: %w", err)
+		return fmt.Errorf("send cached telegram document: %w", err)
 	}
 
 	refreshed, err := recoverUploadedDocument(
@@ -200,7 +200,7 @@ func (s *TrackService) SendTrack(ctx context.Context, peer InputPeer, trackID st
 		*refreshed,
 		track,
 	); err != nil {
-		return fmt.Errorf("send refreshed Telegram document: %w", err)
+		return fmt.Errorf("send refreshed telegram document: %w", err)
 	}
 
 	return nil
@@ -220,7 +220,7 @@ func (s *TrackService) uploadAndRemember(
 		track,
 	)
 	if nil != err {
-		return fmt.Errorf("upload track to Telegram: %w", err)
+		return fmt.Errorf("upload track to telegram: %w", err)
 	}
 
 	rememberUploadedDocument(
@@ -257,7 +257,7 @@ func recoverUploadedDocument(
 			return nil, nil
 		}
 
-		return nil, fmt.Errorf("refresh Telegram document reference: %w", err)
+		return nil, fmt.Errorf("refresh telegram document reference: %w", err)
 	}
 
 	rememberUploadedDocument(

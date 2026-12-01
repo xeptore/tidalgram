@@ -110,7 +110,7 @@ func LoginWithTerminal(
 		if nil != err {
 			// https://core.telegram.org/api/auth#2fa
 			if !tgerr.Is(err, "SESSION_PASSWORD_NEEDED") {
-				return fmt.Errorf("unknown error from QR code login: %w", err)
+				return fmt.Errorf("unknown error from qr code login: %w", err)
 			}
 
 			if err := ctx.Err(); nil != err {

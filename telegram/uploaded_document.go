@@ -29,14 +29,15 @@ type MessagePeer struct {
 type PeerKind int
 
 const (
-	PeerKindUser PeerKind = iota + 1
+	PeerKindUnknown PeerKind = iota
+	PeerKindUser
 	PeerKindChat
 	PeerKindChannel
 )
 
 // ErrMessageNotAccessible means the Telegram message that held a cached
 // document can no longer be retrieved, so the audio must be uploaded again.
-var ErrMessageNotAccessible = errors.New("telegram message is not accessible")
+var ErrMessageNotAccessible = errors.New("telegram: message is not accessible")
 
 // IsFileReferenceError reports Telegram file-reference failures.
 // Digit suffixes such as FILE_REFERENCE_0_EXPIRED are included: gotd strips

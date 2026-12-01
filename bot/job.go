@@ -6,7 +6,7 @@ import (
 	"sync"
 )
 
-var ErrJobCanceled = errors.New("job canceled")
+var ErrJobCanceled = errors.New("bot: job canceled")
 
 // Worker owns the lifetime of the bot's single active job.
 type Worker struct {

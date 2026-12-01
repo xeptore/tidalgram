@@ -4,6 +4,7 @@ type LinkKind int
 
 func (k LinkKind) String() string {
 	switch k {
+	case LinkKindUnknown:
 	case LinkKindPlaylist:
 		return "playlist"
 	case LinkKindMix:
@@ -24,7 +25,8 @@ func (k LinkKind) String() string {
 }
 
 const (
-	LinkKindPlaylist LinkKind = iota
+	LinkKindUnknown LinkKind = iota
+	LinkKindPlaylist
 	LinkKindMix
 	LinkKindAlbum
 	LinkKindTrack

@@ -183,7 +183,7 @@ func (a *Auth) poll(ctx context.Context, logger zerolog.Logger, r *authorization
 	reqURL, err := url.JoinPath(baseURL, "/token")
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to join token URL")
-		return nil, fmt.Errorf("join token URL: %v", err)
+		return nil, fmt.Errorf("join token url: %v", err)
 	}
 
 	reqParams := make(url.Values, 4)
@@ -293,7 +293,7 @@ func (a *Auth) poll(ctx context.Context, logger zerolog.Logger, r *authorization
 		return nil, fmt.Errorf("extract expires at from access token: %w", err)
 	}
 
-	me, err := a.getMe(ctx, logger, respBody.AccessToken)
+	me, err := a.fetchMe(ctx, logger, respBody.AccessToken)
 	if nil != err {
 		return nil, fmt.Errorf("get me: %w", err)
 	}
@@ -310,7 +310,7 @@ type Me struct {
 	CountryCode string
 }
 
-func (a *Auth) getMe(ctx context.Context, logger zerolog.Logger, token string) (*Me, error) {
+func (a *Auth) fetchMe(ctx context.Context, logger zerolog.Logger, token string) (*Me, error) {
 	req, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodGet,

@@ -21,7 +21,7 @@ import (
 //go:embed placeholder-cover.jpg
 var placeholderCoverBytes []byte
 
-func (d *Downloader) getCover(
+func (d *Downloader) fetchCover(
 	ctx context.Context,
 	logger zerolog.Logger,
 	accessToken string,
@@ -62,7 +62,7 @@ func (d *Downloader) downloadCover(
 	)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to join cover base URL with cover filepath")
-		return nil, fmt.Errorf("join cover base URL with cover filepath: %v", err)
+		return nil, fmt.Errorf("join cover base url with cover filepath: %v", err)
 	}
 
 	req, err := http.NewRequestWithContext(

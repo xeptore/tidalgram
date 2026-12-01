@@ -33,7 +33,7 @@ func newTrackMetaCache() *memoryTrackMetaCache {
 	}
 }
 
-func (c *memoryTrackMetaCache) Get(trackID string) (types.StoredTrack, bool) {
+func (c *memoryTrackMetaCache) Lookup(trackID string) (types.StoredTrack, bool) {
 	item := c.c.Get(TrackMetaCacheKey(trackID))
 	if nil == item || item.Expired() {
 		return types.StoredTrack{}, false //nolint:exhaustruct_v5

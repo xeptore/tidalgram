@@ -26,32 +26,32 @@ type Config struct {
 	Telegram Telegram `yaml:"telegram"`
 }
 
-func (conf *Config) ToDict() *zerolog.Event {
+func (c *Config) ToDict() *zerolog.Event {
 	return zerolog.
 		Dict().
-		Dict("bot", conf.Bot.ToDict()).
-		Dict("log", conf.Log.ToDict()).
-		Dict("tidal", conf.Tidal.ToDict()).
-		Dict("telegram", conf.Telegram.ToDict())
+		Dict("bot", c.Bot.ToDict()).
+		Dict("log", c.Log.ToDict()).
+		Dict("tidal", c.Tidal.ToDict()).
+		Dict("telegram", c.Telegram.ToDict())
 }
 
-func (conf *Config) setDefaults() {
-	conf.Bot.setDefaults()
-	conf.Log.setDefaults()
-	conf.Tidal.setDefaults()
-	conf.Telegram.setDefaults()
+func (c *Config) setDefaults() {
+	c.Bot.setDefaults()
+	c.Log.setDefaults()
+	c.Tidal.setDefaults()
+	c.Telegram.setDefaults()
 }
 
-func (conf *Config) validate() error {
-	if err := conf.Bot.validate(); nil != err {
+func (c *Config) validate() error {
+	if err := c.Bot.validate(); nil != err {
 		return fmt.Errorf("bot config validation: %v", err)
 	}
 
-	if err := conf.Tidal.validate(); nil != err {
+	if err := c.Tidal.validate(); nil != err {
 		return fmt.Errorf("tidal config validation: %v", err)
 	}
 
-	if err := conf.Telegram.validate(); nil != err {
+	if err := c.Telegram.validate(); nil != err {
 		return fmt.Errorf("telegram config validation: %v", err)
 	}
 
@@ -242,8 +242,8 @@ func (l *Log) validate() error {
 }
 
 type Tidal struct {
-	Proxy      SOCKS5Proxy     `yaml:"proxy"`
-	Downloader TidalDownloader `yaml:"downloader"`
+	Proxy      SOCKS5Proxy `yaml:"proxy"`
+	Downloader Downloader  `yaml:"downloader"`
 }
 
 func (t *Tidal) ToDict() *zerolog.Event {
@@ -269,36 +269,36 @@ func (t *Tidal) validate() error {
 	return nil
 }
 
-type TidalDownloader struct {
-	Timeouts    TidalDownloadTimeouts    `yaml:"timeouts"`
-	Concurrency TidalDownloadConcurrency `yaml:"concurrency"`
+type Downloader struct {
+	Timeouts    DownloadTimeouts    `yaml:"timeouts"`
+	Concurrency DownloadConcurrency `yaml:"concurrency"`
 }
 
-func (td *TidalDownloader) ToDict() *zerolog.Event {
+func (d *Downloader) ToDict() *zerolog.Event {
 	return zerolog.
 		Dict().
-		Dict("timeouts", td.Timeouts.ToDict()).
-		Dict("concurrency", td.Concurrency.ToDict())
+		Dict("timeouts", d.Timeouts.ToDict()).
+		Dict("concurrency", d.Concurrency.ToDict())
 }
 
-func (td *TidalDownloader) setDefaults() {
-	td.Timeouts.setDefaults()
-	td.Concurrency.setDefaults()
+func (d *Downloader) setDefaults() {
+	d.Timeouts.setDefaults()
+	d.Concurrency.setDefaults()
 }
 
-func (td *TidalDownloader) validate() error {
-	if err := td.Timeouts.validate(); nil != err {
+func (d *Downloader) validate() error {
+	if err := d.Timeouts.validate(); nil != err {
 		return fmt.Errorf("timeouts config validation: %v", err)
 	}
 
-	if err := td.Concurrency.validate(); nil != err {
+	if err := d.Concurrency.validate(); nil != err {
 		return fmt.Errorf("concurrency config validation: %v", err)
 	}
 
 	return nil
 }
 
-type TidalDownloadTimeouts struct {
+type DownloadTimeouts struct {
 	GetTrackCredits     int `yaml:"get_track_credits"`
 	GetTrackLyrics      int `yaml:"get_track_lyrics"`
 	DownloadCover       int `yaml:"download_cover"`
@@ -312,117 +312,117 @@ type TidalDownloadTimeouts struct {
 	DownloadVNDSegment  int `yaml:"download_vnd_segment"`
 }
 
-func (tdt *TidalDownloadTimeouts) ToDict() *zerolog.Event {
+func (dt *DownloadTimeouts) ToDict() *zerolog.Event {
 	return zerolog.
 		Dict().
-		Int("get_track_credits", tdt.GetTrackCredits).
-		Int("get_track_lyrics", tdt.GetTrackLyrics).
-		Int("download_cover", tdt.DownloadCover).
-		Int("get_album_info", tdt.GetAlbumInfo).
-		Int("get_stream_urls", tdt.GetStreamURLs).
-		Int("get_playlist_info", tdt.GetPlaylistInfo).
-		Int("get_mix_info", tdt.GetMixInfo).
-		Int("get_paged_tracks", tdt.GetPagedTracks).
-		Int("download_dash_segment", tdt.DownloadDashSegment).
-		Int("get_vnd_track_file_size", tdt.GetVNDTrackFileSize).
-		Int("download_vnd_segment", tdt.DownloadVNDSegment)
+		Int("get_track_credits", dt.GetTrackCredits).
+		Int("get_track_lyrics", dt.GetTrackLyrics).
+		Int("download_cover", dt.DownloadCover).
+		Int("get_album_info", dt.GetAlbumInfo).
+		Int("get_stream_urls", dt.GetStreamURLs).
+		Int("get_playlist_info", dt.GetPlaylistInfo).
+		Int("get_mix_info", dt.GetMixInfo).
+		Int("get_paged_tracks", dt.GetPagedTracks).
+		Int("download_dash_segment", dt.DownloadDashSegment).
+		Int("get_vnd_track_file_size", dt.GetVNDTrackFileSize).
+		Int("download_vnd_segment", dt.DownloadVNDSegment)
 }
 
-func (tdt *TidalDownloadTimeouts) setDefaults() {
-	if tdt.GetTrackCredits == 0 {
-		tdt.GetTrackCredits = 2
+func (dt *DownloadTimeouts) setDefaults() {
+	if dt.GetTrackCredits == 0 {
+		dt.GetTrackCredits = 2
 	}
 
-	if tdt.GetTrackLyrics == 0 {
-		tdt.GetTrackLyrics = 2
+	if dt.GetTrackLyrics == 0 {
+		dt.GetTrackLyrics = 2
 	}
 
-	if tdt.DownloadCover == 0 {
-		tdt.DownloadCover = 10
+	if dt.DownloadCover == 0 {
+		dt.DownloadCover = 10
 	}
 
-	if tdt.GetAlbumInfo == 0 {
-		tdt.GetAlbumInfo = 2
+	if dt.GetAlbumInfo == 0 {
+		dt.GetAlbumInfo = 2
 	}
 
-	if tdt.GetStreamURLs == 0 {
-		tdt.GetStreamURLs = 2
+	if dt.GetStreamURLs == 0 {
+		dt.GetStreamURLs = 2
 	}
 
-	if tdt.GetPlaylistInfo == 0 {
-		tdt.GetPlaylistInfo = 2
+	if dt.GetPlaylistInfo == 0 {
+		dt.GetPlaylistInfo = 2
 	}
 
-	if tdt.GetMixInfo == 0 {
-		tdt.GetMixInfo = 2
+	if dt.GetMixInfo == 0 {
+		dt.GetMixInfo = 2
 	}
 
-	if tdt.GetPagedTracks == 0 {
-		tdt.GetPagedTracks = 2
+	if dt.GetPagedTracks == 0 {
+		dt.GetPagedTracks = 2
 	}
 
-	if tdt.DownloadDashSegment == 0 {
-		tdt.DownloadDashSegment = 60
+	if dt.DownloadDashSegment == 0 {
+		dt.DownloadDashSegment = 60
 	}
 
-	if tdt.GetVNDTrackFileSize == 0 {
-		tdt.GetVNDTrackFileSize = 5
+	if dt.GetVNDTrackFileSize == 0 {
+		dt.GetVNDTrackFileSize = 5
 	}
 
-	if tdt.DownloadVNDSegment == 0 {
-		tdt.DownloadVNDSegment = 60
+	if dt.DownloadVNDSegment == 0 {
+		dt.DownloadVNDSegment = 60
 	}
 }
 
-func (tdt *TidalDownloadTimeouts) validate() error {
-	if tdt.GetTrackCredits < 0 {
+func (dt *DownloadTimeouts) validate() error {
+	if dt.GetTrackCredits < 0 {
 		return errors.New("get_track_credits must be greater than 0")
 	}
 
-	if tdt.GetTrackLyrics < 0 {
+	if dt.GetTrackLyrics < 0 {
 		return errors.New("get_track_lyrics must be greater than 0")
 	}
 
-	if tdt.DownloadCover < 0 {
+	if dt.DownloadCover < 0 {
 		return errors.New("download_cover must be greater than 0")
 	}
 
-	if tdt.GetAlbumInfo < 0 {
+	if dt.GetAlbumInfo < 0 {
 		return errors.New("get_album_info must be greater than 0")
 	}
 
-	if tdt.GetStreamURLs < 0 {
+	if dt.GetStreamURLs < 0 {
 		return errors.New("get_stream_urls must be greater than 0")
 	}
 
-	if tdt.GetPlaylistInfo < 0 {
+	if dt.GetPlaylistInfo < 0 {
 		return errors.New("get_playlist_info must be greater than 0")
 	}
 
-	if tdt.GetMixInfo < 0 {
+	if dt.GetMixInfo < 0 {
 		return errors.New("get_mix_info must be greater than 0")
 	}
 
-	if tdt.GetPagedTracks < 0 {
+	if dt.GetPagedTracks < 0 {
 		return errors.New("get_page_tracks must be greater than 0")
 	}
 
-	if tdt.DownloadDashSegment < 0 {
+	if dt.DownloadDashSegment < 0 {
 		return errors.New("download_dash_segment must be greater than 0")
 	}
 
-	if tdt.GetVNDTrackFileSize < 0 {
+	if dt.GetVNDTrackFileSize < 0 {
 		return errors.New("get_vnd_track_file_size must be greater than 0")
 	}
 
-	if tdt.DownloadVNDSegment < 0 {
+	if dt.DownloadVNDSegment < 0 {
 		return errors.New("download_vnd_segment must be greater than 0")
 	}
 
 	return nil
 }
 
-type TidalDownloadConcurrency struct {
+type DownloadConcurrency struct {
 	AlbumTracks         int `yaml:"album_tracks"`
 	PlaylistTracks      int `yaml:"playlist_tracks"`
 	MixTracks           int `yaml:"mix_tracks"`
@@ -430,56 +430,56 @@ type TidalDownloadConcurrency struct {
 	VNDTrackParts       int `yaml:"vnd_track_parts"`
 }
 
-func (tdc *TidalDownloadConcurrency) ToDict() *zerolog.Event {
+func (dc *DownloadConcurrency) ToDict() *zerolog.Event {
 	return zerolog.
 		Dict().
-		Int("album_tracks", tdc.AlbumTracks).
-		Int("playlist_tracks", tdc.PlaylistTracks).
-		Int("mix_tracks", tdc.MixTracks).
-		Int("artist_credits_tracks", tdc.ArtistCreditsTracks).
-		Int("vnd_track_parts", tdc.VNDTrackParts)
+		Int("album_tracks", dc.AlbumTracks).
+		Int("playlist_tracks", dc.PlaylistTracks).
+		Int("mix_tracks", dc.MixTracks).
+		Int("artist_credits_tracks", dc.ArtistCreditsTracks).
+		Int("vnd_track_parts", dc.VNDTrackParts)
 }
 
-func (tdc *TidalDownloadConcurrency) setDefaults() {
-	if tdc.AlbumTracks == 0 {
-		tdc.AlbumTracks = 7
+func (dc *DownloadConcurrency) setDefaults() {
+	if dc.AlbumTracks == 0 {
+		dc.AlbumTracks = 7
 	}
 
-	if tdc.PlaylistTracks == 0 {
-		tdc.PlaylistTracks = 7
+	if dc.PlaylistTracks == 0 {
+		dc.PlaylistTracks = 7
 	}
 
-	if tdc.MixTracks == 0 {
-		tdc.MixTracks = 7
+	if dc.MixTracks == 0 {
+		dc.MixTracks = 7
 	}
 
-	if tdc.ArtistCreditsTracks == 0 {
-		tdc.ArtistCreditsTracks = 7
+	if dc.ArtistCreditsTracks == 0 {
+		dc.ArtistCreditsTracks = 7
 	}
 
-	if tdc.VNDTrackParts == 0 {
-		tdc.VNDTrackParts = 5
+	if dc.VNDTrackParts == 0 {
+		dc.VNDTrackParts = 5
 	}
 }
 
-func (tdc *TidalDownloadConcurrency) validate() error {
-	if tdc.AlbumTracks < 0 {
+func (dc *DownloadConcurrency) validate() error {
+	if dc.AlbumTracks < 0 {
 		return errors.New("album_tracks must be greater than 0")
 	}
 
-	if tdc.PlaylistTracks < 0 {
+	if dc.PlaylistTracks < 0 {
 		return errors.New("playlist_tracks must be greater than 0")
 	}
 
-	if tdc.MixTracks < 0 {
+	if dc.MixTracks < 0 {
 		return errors.New("mix_tracks must be greater than 0")
 	}
 
-	if tdc.ArtistCreditsTracks < 0 {
+	if dc.ArtistCreditsTracks < 0 {
 		return errors.New("artist_credits_tracks must be greater than 0")
 	}
 
-	if tdc.VNDTrackParts < 0 {
+	if dc.VNDTrackParts < 0 {
 		return errors.New("vnd_track_parts must be greater than 0")
 	}
 
@@ -487,11 +487,11 @@ func (tdc *TidalDownloadConcurrency) validate() error {
 }
 
 type Telegram struct {
-	AppID   int             `yaml:"app_id"`
-	AppHash string          `yaml:"app_hash"`
-	Storage TelegramStorage `yaml:"storage"`
-	Proxy   TelegramProxy   `yaml:"proxy"`
-	Upload  TelegramUpload  `yaml:"upload"`
+	AppID   int          `yaml:"app_id"`
+	AppHash string       `yaml:"app_hash"`
+	Storage Storage      `yaml:"storage"`
+	Proxy   SessionProxy `yaml:"proxy"`
+	Upload  Upload       `yaml:"upload"`
 }
 
 func (tg *Telegram) ToDict() *zerolog.Event {
@@ -542,34 +542,34 @@ func (tg *Telegram) validateSession() error {
 	return nil
 }
 
-type TelegramStorage struct {
+type Storage struct {
 	Path string `yaml:"path"`
 }
 
-func (ts *TelegramStorage) ToDict() *zerolog.Event {
+func (s *Storage) ToDict() *zerolog.Event {
 	return zerolog.
 		Dict().
-		Str("path", ts.Path)
+		Str("path", s.Path)
 }
 
-func (ts *TelegramStorage) setDefaults() {
-	if ts.Path == "" {
-		ts.Path = "./telegram.db"
+func (s *Storage) setDefaults() {
+	if s.Path == "" {
+		s.Path = "./telegram.db"
 	}
 }
 
-func (ts *TelegramStorage) validate() error {
+func (s *Storage) validate() error {
 	return nil
 }
 
-type TelegramProxy struct {
+type SessionProxy struct {
 	Host     string `yaml:"host"`
 	Port     int    `yaml:"port"`
 	Username string `yaml:"username"`
 	Password string `yaml:"password"`
 }
 
-func (tp *TelegramProxy) ToDict() *zerolog.Event {
+func (tp *SessionProxy) ToDict() *zerolog.Event {
 	return zerolog.
 		Dict().
 		Str("host", tp.Host).
@@ -578,9 +578,9 @@ func (tp *TelegramProxy) ToDict() *zerolog.Event {
 		Str("password", redact.String(tp.Password))
 }
 
-func (tp *TelegramProxy) setDefaults() {}
+func (tp *SessionProxy) setDefaults() {}
 
-func (tp *TelegramProxy) validate() error {
+func (tp *SessionProxy) validate() error {
 	if len(tp.Host) > 0 {
 		if tp.Port == 0 {
 			return errors.New("port is required if host is set")
@@ -628,94 +628,94 @@ func (d *Duration) UnmarshalYAML(unmarshal func(any) error) error {
 	return nil
 }
 
-type TelegramUpload struct {
-	Threads       int                `yaml:"threads"`
-	PoolSize      int                `yaml:"pool_size"`
-	Limit         int                `yaml:"limit"`
-	Signature     string             `yaml:"signature"`
-	Peer          TelegramUploadPeer `yaml:"peer"`
-	PauseDuration Duration           `yaml:"pause_duration"`
+type Upload struct {
+	Threads       int        `yaml:"threads"`
+	PoolSize      int        `yaml:"pool_size"`
+	Limit         int        `yaml:"limit"`
+	Signature     string     `yaml:"signature"`
+	Peer          UploadPeer `yaml:"peer"`
+	PauseDuration Duration   `yaml:"pause_duration"`
 }
 
-func (tu *TelegramUpload) ToDict() *zerolog.Event {
+func (u *Upload) ToDict() *zerolog.Event {
 	return zerolog.
 		Dict().
-		Int("threads", tu.Threads).
-		Int("pool_size", tu.PoolSize).
-		Int("limit", tu.Limit).
-		Str("signature", tu.Signature).
-		Dict("peer", tu.Peer.ToDict()).
-		Dur("pause_duration", tu.PauseDuration.Duration)
+		Int("threads", u.Threads).
+		Int("pool_size", u.PoolSize).
+		Int("limit", u.Limit).
+		Str("signature", u.Signature).
+		Dict("peer", u.Peer.ToDict()).
+		Dur("pause_duration", u.PauseDuration.Duration)
 }
 
-func (tu *TelegramUpload) setDefaults() {
-	if tu.Threads == 0 {
-		tu.Threads = 8
+func (u *Upload) setDefaults() {
+	if u.Threads == 0 {
+		u.Threads = 8
 	}
 
-	if tu.PoolSize == 0 {
-		tu.PoolSize = 8
+	if u.PoolSize == 0 {
+		u.PoolSize = 8
 	}
 
-	if tu.Limit == 0 {
-		tu.Limit = 4
+	if u.Limit == 0 {
+		u.Limit = 4
 	}
 
-	if tu.PauseDuration.Duration == 0 {
-		tu.PauseDuration.Duration = 1500 * time.Millisecond
+	if u.PauseDuration.Duration == 0 {
+		u.PauseDuration.Duration = 1500 * time.Millisecond
 	}
 
-	tu.Peer.setDefaults()
+	u.Peer.setDefaults()
 }
 
-func (tu *TelegramUpload) validate() error {
-	if tu.Threads < 0 {
+func (u *Upload) validate() error {
+	if u.Threads < 0 {
 		return errors.New("threads must be greater than 0")
 	}
 
-	if tu.PoolSize < 0 {
+	if u.PoolSize < 0 {
 		return errors.New("pool_size must be greater than 0")
 	}
 
-	if tu.Limit < 0 {
+	if u.Limit < 0 {
 		return errors.New("limit must be greater than 0")
 	}
 
-	if tu.PauseDuration.Duration < 0 {
+	if u.PauseDuration.Duration < 0 {
 		return errors.New("pause_duration must be greater than 0")
 	}
 
-	if err := tu.Peer.validate(); nil != err {
+	if err := u.Peer.validate(); nil != err {
 		return fmt.Errorf("peer config validation: %v", err)
 	}
 
 	return nil
 }
 
-type TelegramUploadPeer struct {
+type UploadPeer struct {
 	ID   int64  `yaml:"id"`
 	Kind string `yaml:"kind"`
 }
 
-func (tup *TelegramUploadPeer) ToDict() *zerolog.Event {
+func (p *UploadPeer) ToDict() *zerolog.Event {
 	return zerolog.
 		Dict().
-		Int64("id", tup.ID).
-		Str("kind", tup.Kind)
+		Int64("id", p.ID).
+		Str("kind", p.Kind)
 }
 
-func (tup *TelegramUploadPeer) setDefaults() {}
+func (p *UploadPeer) setDefaults() {}
 
-func (tup *TelegramUploadPeer) validate() error {
-	if tup.ID == 0 {
+func (p *UploadPeer) validate() error {
+	if p.ID == 0 {
 		return errors.New("id is required")
 	}
 
-	if tup.Kind == "" {
+	if p.Kind == "" {
 		return errors.New("kind is required")
 	}
-	if !slices.Contains([]string{"user", "chat", "channel"}, tup.Kind) {
-		return fmt.Errorf("invalid peer kind: %s. must be one of: user, chat, channel", tup.Kind)
+	if !slices.Contains([]string{"user", "chat", "channel"}, p.Kind) {
+		return fmt.Errorf("invalid peer kind: %s. must be one of: user, chat, channel", p.Kind)
 	}
 
 	return nil

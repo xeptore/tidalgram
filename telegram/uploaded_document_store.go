@@ -29,7 +29,7 @@ type storedUploadedDocument struct {
 	MessageID      int    `json:"message_id"`
 }
 
-func (s *Storage) GetUploadedDocument(trackID string, digest string) (UploadedDocument, bool, error) {
+func (s *Storage) LookupUploadedDocument(trackID string, digest string) (UploadedDocument, bool, error) {
 	if err := validateUploadedDocumentIdentity(trackID, digest); nil != err {
 		return UploadedDocument{}, false, err
 	}
@@ -202,16 +202,18 @@ func validateUploadedDocument(doc UploadedDocument) error {
 	switch doc.Peer.Kind {
 	case PeerKindUser, PeerKindChat, PeerKindChannel:
 		return nil
-	default:
-		return fmt.Errorf("invalid telegram peer kind %d", doc.Peer.Kind)
+	case PeerKindUnknown:
 	}
+
+	return fmt.Errorf("invalid telegram peer kind %d", doc.Peer.Kind)
 }
 
 func peerKindFromStored(kind int) (PeerKind, error) {
 	switch PeerKind(kind) {
 	case PeerKindUser, PeerKindChat, PeerKindChannel:
 		return PeerKind(kind), nil
-	default:
-		return 0, fmt.Errorf("invalid telegram peer kind %d", kind)
+	case PeerKindUnknown:
 	}
+
+	return PeerKindUnknown, fmt.Errorf("invalid telegram peer kind %d", kind)
 }

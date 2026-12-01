@@ -24,7 +24,7 @@ import (
 	"github.com/xeptore/tidalgram/tidal/types"
 )
 
-var ErrChatNotFound = errors.New("chat not found")
+var ErrChatNotFound = errors.New("bot: chat not found")
 
 const (
 	LongPollTimeout        = 30
@@ -263,12 +263,12 @@ func (b *Bot) Stop(ctx context.Context) error {
 	return nil
 }
 
-type APIBot struct {
+type API struct {
 	bot     *gotgbot.Bot
 	Account Account
 }
 
-func NewAPI(ctx context.Context, logger zerolog.Logger, conf config.Bot) (*APIBot, error) {
+func NewAPI(ctx context.Context, logger zerolog.Logger, conf config.Bot) (*API, error) {
 	b, err := newAuthenticatedBot(ctx, conf.Token, &gotgbot.BaseBotClient{ //nolint:exhaustruct_v5
 		Client: NewHTTPClient(http.ProxyURL(conf.Proxy.URL())),
 	})
@@ -276,7 +276,7 @@ func NewAPI(ctx context.Context, logger zerolog.Logger, conf config.Bot) (*APIBo
 		return nil, fmt.Errorf("create bot: %w", err)
 	}
 
-	return &APIBot{
+	return &API{
 		bot:     b,
 		Account: fillAccount(b),
 	}, nil
@@ -300,7 +300,7 @@ func newAuthenticatedBot(ctx context.Context, token string, client gotgbot.BotCl
 // otherwise there is no guarantee that the bot will receive updates.
 // After a successful call, you can immediately log in on a local server,
 // but will not be able to log in back to the cloud Bot API server for 10 minutes.
-func (api *APIBot) Logout(ctx context.Context) error {
+func (api *API) Logout(ctx context.Context) error {
 	if _, err := api.bot.LogOutWithContext(ctx, nil); nil != err {
 		return fmt.Errorf("log out: %w", err)
 	}
@@ -310,7 +310,7 @@ func (api *APIBot) Logout(ctx context.Context) error {
 
 // Close closes the bot instance before moving it from one local server to another.
 // The method will return error 429 in the first 10 minutes after the bot is launched.
-func (api *APIBot) Close(ctx context.Context) error {
+func (api *API) Close(ctx context.Context) error {
 	if _, err := api.bot.DeleteWebhookWithContext(ctx, nil); nil != err {
 		return fmt.Errorf("delete webhook: %w", err)
 	}
@@ -467,7 +467,7 @@ func extractMessageLinks(msg *gotgbot.Message) []types.Link {
 			continue
 		}
 
-		link := tidal.ParseLink(msgURL)
+		link := tidal.MustParseLink(msgURL)
 		out = append(out, link)
 	}
 

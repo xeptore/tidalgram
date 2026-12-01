@@ -83,7 +83,7 @@ func (g *connectionGate) Block() (until time.Time, started bool) {
 	return g.blockedUntil, true
 }
 
-func (g *connectionGate) Blocked() bool {
+func (g *connectionGate) IsBlocked() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 

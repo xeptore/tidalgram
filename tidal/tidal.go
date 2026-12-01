@@ -29,7 +29,7 @@ type Client struct {
 	cache          *cache.Cache
 }
 
-func NewClient(logger zerolog.Logger, credsDir, dlDir string, conf config.Tidal) (*Client, error) {
+func New(logger zerolog.Logger, credsDir, dlDir string, conf config.Tidal) (*Client, error) {
 	transport := http.DefaultTransport
 	if proxyURL := conf.Proxy.URL(); proxyURL != nil {
 		transport = httputil.NewTransport(http.ProxyURL(proxyURL))
@@ -43,7 +43,7 @@ func NewClient(logger zerolog.Logger, credsDir, dlDir string, conf config.Tidal)
 	var (
 		c       = cache.New()
 		dlDirFs = fs.DownloadsDirFrom(dlDir)
-		dl      = downloader.NewDownloader(
+		dl      = downloader.New(
 			dlDirFs,
 			conf.Downloader,
 			a,
@@ -66,9 +66,9 @@ func (c *Client) Close() {
 }
 
 var (
-	ErrTokenRefreshRequired      = errors.New("auth token refresh required")
-	ErrTokenRefreshed            = errors.New("auth token refreshed")
-	ErrLoginRequired             = errors.New("login required")
+	ErrTokenRefreshRequired      = errors.New("tidal: auth token refresh required")
+	ErrTokenRefreshed            = errors.New("tidal: auth token refreshed")
+	ErrLoginRequired             = errors.New("tidal: login required")
 	ErrUnauthorized              = auth.ErrUnauthorized
 	ErrLoginLinkExpired          = auth.ErrLoginLinkExpired
 	ErrUnsupportedArtistLinkKind = downloader.ErrUnsupportedArtistLinkKind
@@ -178,7 +178,7 @@ func NormalizePathParts(path string) []string {
 	return result
 }
 
-func ParseLink(l string) types.Link {
+func MustParseLink(l string) types.Link {
 	u, err := url.Parse(l)
 	must.NilErr(err)
 

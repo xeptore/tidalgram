@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-func TrackDownloadSleepMS() time.Duration {
+func TrackDownloadDelay() time.Duration {
 	const (
 		from = 1
 		to   = 3

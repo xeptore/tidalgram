@@ -30,7 +30,7 @@ type Stream interface {
 	) error
 }
 
-func (d *Downloader) getStream(
+func (d *Downloader) fetchStream(
 	ctx context.Context,
 	logger zerolog.Logger,
 	accessToken string,
@@ -40,7 +40,7 @@ func (d *Downloader) getStream(
 	reqURL, err := url.Parse(trackURL)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to parse track URL to build track stream URLs")
-		return nil, "", "", fmt.Errorf("parse track URL to build track stream URLs: %v", err)
+		return nil, "", "", fmt.Errorf("parse track url to build track stream urls: %v", err)
 	}
 
 	params := make(url.Values, 5)
@@ -62,7 +62,7 @@ func (d *Downloader) getStream(
 	)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to create get track stream URLs request")
-		return nil, "", "", fmt.Errorf("create get track stream URLs request: %v", err)
+		return nil, "", "", fmt.Errorf("create get track stream urls request: %v", err)
 	}
 
 	req.Header.Add("Accept", "application/vnd.api+json")
@@ -75,12 +75,12 @@ func (d *Downloader) getStream(
 	resp, err := client.Do(req)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to send get track stream URLs request")
-		return nil, "", "", fmt.Errorf("send get stream URLs request: %w", err)
+		return nil, "", "", fmt.Errorf("send get stream urls request: %w", err)
 	}
 	defer func() {
 		if closeErr := resp.Body.Close(); nil != closeErr {
 			logger.Error().Err(closeErr).Msg("Failed to close get track stream URLs response body")
-			err = errors.Join(err, fmt.Errorf("close get track stream URLs response body: %v", closeErr))
+			err = errors.Join(err, fmt.Errorf("close get track stream urls response body: %v", closeErr))
 		}
 	}()
 
@@ -184,7 +184,7 @@ func (d *Downloader) getStream(
 	manifestReader, err := decodeTrackManifestURI(respBody.Data.Attributes.URI)
 	if nil != err {
 		logger.Error().Err(err).Str("uri", respBody.Data.Attributes.URI).Msg("Failed to decode track manifest URI")
-		return nil, "", "", fmt.Errorf("decode track manifest URI: %v", err)
+		return nil, "", "", fmt.Errorf("decode track manifest uri: %v", err)
 	}
 
 	info, err := mpd.ParseStreamInfo(manifestReader)
@@ -193,12 +193,12 @@ func (d *Downloader) getStream(
 		return nil, "", "", fmt.Errorf("parse stream info: %v", err)
 	}
 
-	ext, err = types.InferTrackExt(info.MimeType, info.Codec)
+	ext, err = types.InferTrackExt(info.MIMEType, info.Codec)
 	if nil != err {
 		logger.
 			Error().
 			Err(err).
-			Str("mime_type", info.MimeType).
+			Str("mime_type", info.MIMEType).
 			Str("codec", info.Codec).
 			Msg("Failed to infer track extension")
 
@@ -207,7 +207,7 @@ func (d *Downloader) getStream(
 
 	quality = trackManifestQuality(respBody.Data.Attributes.Formats, info)
 
-	return &DashTrackStream{
+	return &dashStream{
 		Info:            *info,
 		DownloadTimeout: time.Duration(d.conf.Timeouts.DownloadDashSegment) * time.Second,
 	}, ext, quality, nil
@@ -217,12 +217,12 @@ const trackManifestDataURIPrefix = "data:application/dash+xml;base64,"
 
 func decodeTrackManifestURI(uri string) (io.Reader, error) {
 	if !strings.HasPrefix(uri, trackManifestDataURIPrefix) {
-		return nil, fmt.Errorf("unexpected track manifest URI scheme: %s", uri)
+		return nil, fmt.Errorf("unexpected track manifest uri scheme: %s", uri)
 	}
 
 	b64 := strings.TrimPrefix(uri, trackManifestDataURIPrefix)
 	if len(b64) == 0 {
-		return nil, errors.New("empty track manifest data URI payload")
+		return nil, errors.New("empty track manifest data uri payload")
 	}
 
 	return base64.NewDecoder(base64.StdEncoding, strings.NewReader(b64)), nil

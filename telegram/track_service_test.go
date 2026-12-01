@@ -344,7 +344,7 @@ func TestSendTrackCachedSendOrdinaryErrorDoesNotRefreshOrUpload(t *testing.T) {
 	)
 
 	err := svc.SendTrack(t.Context(), testPeer(), "123")
-	require.ErrorContains(t, err, "send cached Telegram document")
+	require.ErrorContains(t, err, "send cached telegram document")
 	require.ErrorContains(t, err, "network down")
 	require.Zero(t, sender.uploads)
 	require.Zero(t, sender.refreshes)
@@ -432,7 +432,7 @@ func TestSendTrackRefreshFailureDoesNotReupload(t *testing.T) {
 	)
 
 	err := svc.SendTrack(t.Context(), testPeer(), "123")
-	require.ErrorContains(t, err, "refresh Telegram document reference")
+	require.ErrorContains(t, err, "refresh telegram document reference")
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	require.Equal(t, 1, sender.refreshes)
 	require.Zero(t, sender.uploads)
@@ -462,7 +462,7 @@ func TestSendTrackRefreshRetryOrdinaryError(t *testing.T) {
 	)
 
 	err := svc.SendTrack(t.Context(), testPeer(), "123")
-	require.ErrorContains(t, err, "send refreshed Telegram document")
+	require.ErrorContains(t, err, "send refreshed telegram document")
 	require.ErrorContains(t, err, "peer flooded")
 	require.Zero(t, sender.uploads)
 	require.Equal(t, 2, sender.sends)
@@ -492,7 +492,7 @@ func TestSendTrackReturnsErrorWhenRefreshedReferenceIsRejected(t *testing.T) {
 	)
 
 	err := svc.SendTrack(t.Context(), testPeer(), "123")
-	require.ErrorContains(t, err, "send refreshed Telegram document")
+	require.ErrorContains(t, err, "send refreshed telegram document")
 	require.ErrorContains(t, err, "FILE_REFERENCE_INVALID")
 	require.Zero(t, sender.uploads)
 	require.Equal(t, 1, sender.refreshes)
@@ -654,7 +654,7 @@ func newMemMetaCache() *memMetaCache {
 	return &memMetaCache{items: map[string]types.StoredTrack{}} //nolint:exhaustruct_v5
 }
 
-func (c *memMetaCache) Get(trackID string) (types.StoredTrack, bool) {
+func (c *memMetaCache) Lookup(trackID string) (types.StoredTrack, bool) {
 	meta, ok := c.items[trackID]
 	return meta, ok
 }
@@ -680,7 +680,7 @@ func newMemDocCache() *memDocCache {
 	return &memDocCache{items: map[string]telegram.UploadedDocument{}} //nolint:exhaustruct_v5
 }
 
-func (c *memDocCache) GetUploadedDocument(trackID string, digest string) (telegram.UploadedDocument, bool, error) {
+func (c *memDocCache) LookupUploadedDocument(trackID string, digest string) (telegram.UploadedDocument, bool, error) {
 	key := telegram.TelegramAudioCacheKey(trackID, digest)
 	c.gets = append(c.gets, key)
 	doc, ok := c.items[key]
@@ -803,7 +803,7 @@ func (s *memSender) UploadAndSend(
 	track telegram.TrackUpload,
 ) (telegram.UploadedDocument, error) {
 	if err := ctx.Err(); nil != err {
-		return telegram.UploadedDocument{}, fmt.Errorf("upload track to Telegram: %w", err)
+		return telegram.UploadedDocument{}, fmt.Errorf("upload track to telegram: %w", err)
 	}
 	_ = logger
 	_ = peer
@@ -823,7 +823,7 @@ func (s *memSender) RefreshUploadedDocument(
 	uploaded telegram.UploadedDocument,
 ) (telegram.UploadedDocument, error) {
 	if err := ctx.Err(); nil != err {
-		return telegram.UploadedDocument{}, fmt.Errorf("refresh Telegram document reference: %w", err)
+		return telegram.UploadedDocument{}, fmt.Errorf("refresh telegram document reference: %w", err)
 	}
 	_ = logger
 	_ = uploaded

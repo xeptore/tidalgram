@@ -27,9 +27,9 @@ const (
 )
 
 var (
-	ErrUnauthorized     = errors.New("unauthorized")
-	ErrLoginLinkExpired = errors.New("login link has expired")
-	ErrLoginInProgress  = errors.New("another login flow is in progress")
+	ErrUnauthorized     = errors.New("auth: unauthorized")
+	ErrLoginLinkExpired = errors.New("auth: login link has expired")
+	ErrLoginInProgress  = errors.New("auth: another login flow is in progress")
 )
 
 type Auth struct {

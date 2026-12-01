@@ -101,9 +101,9 @@ func NewTrackMonitor(cover *Cover, track *Track) *TrackMonitor {
 	}
 }
 
-func (f *TrackMonitor) Percent() int {
-	uploaded := f.cover.uploaded.Load() + f.track.uploaded.Load()
-	return int(math.Floor(float64(uploaded) / float64(f.total) * 100))
+func (p *TrackMonitor) Percent() int {
+	uploaded := p.cover.uploaded.Load() + p.track.uploaded.Load()
+	return int(math.Floor(float64(uploaded) / float64(p.total) * 100))
 }
 
 type CoverMonitor struct {
@@ -118,9 +118,9 @@ func NewCoverMonitor(cover *Cover) *CoverMonitor {
 	}
 }
 
-func (f *CoverMonitor) Percent() int {
-	uploaded := f.cover.uploaded.Load()
-	return int(math.Floor(float64(uploaded) / float64(f.total) * 100))
+func (p *CoverMonitor) Percent() int {
+	uploaded := p.cover.uploaded.Load()
+	return int(math.Floor(float64(uploaded) / float64(p.total) * 100))
 }
 
 type Cover struct {

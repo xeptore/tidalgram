@@ -26,7 +26,7 @@ const (
 	codeBlockClose    = "```"
 )
 
-var ErrNotPapaOrMama = errors.New("sender is not papa or mama")
+var ErrNotPapaOrMama = errors.New("bot: sender is not papa or mama")
 
 func NewChainHandler(handlers ...handlers.Response) handlers.Response {
 	return func(b *gotgbot.Bot, u *ext.Context) error {

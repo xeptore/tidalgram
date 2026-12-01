@@ -39,9 +39,9 @@ const (
 )
 
 var (
-	ErrTooManyRequests           = errors.New("too many requests")
-	ErrUnsupportedArtistLinkKind = errors.New("artist link kind is not supported")
-	ErrUnsupportedVideoLinkKind  = errors.New("video link kind is not supported")
+	ErrTooManyRequests           = errors.New("downloader: too many requests")
+	ErrUnsupportedArtistLinkKind = errors.New("downloader: artist link kind is not supported")
+	ErrUnsupportedVideoLinkKind  = errors.New("downloader: video link kind is not supported")
 )
 
 type ListTrackMeta struct {
@@ -64,13 +64,13 @@ type Downloader struct {
 	transport http.RoundTripper
 	dir       fs.DownloadsDir
 	auth      *auth.Auth
-	conf      config.TidalDownloader
+	conf      config.Downloader
 	cache     *cache.Cache
 }
 
-func NewDownloader(
+func New(
 	dir fs.DownloadsDir,
-	conf config.TidalDownloader,
+	conf config.Downloader,
 	auth *auth.Auth,
 	cache *cache.Cache,
 	transport http.RoundTripper,
@@ -85,7 +85,7 @@ func NewDownloader(
 }
 
 func (d *Downloader) Download(ctx context.Context, logger zerolog.Logger, link types.Link) error {
-	switch k := link.Kind; k {
+	switch link.Kind {
 	case types.LinkKindArtistCredits:
 		return d.artistCredits(ctx, logger, link.ID)
 	case types.LinkKindAlbum:
@@ -100,12 +100,13 @@ func (d *Downloader) Download(ctx context.Context, logger zerolog.Logger, link t
 		return ErrUnsupportedArtistLinkKind
 	case types.LinkKindVideo:
 		return ErrUnsupportedVideoLinkKind
-	default:
-		panic("unexpected link kind: " + strconv.Itoa(int(k)))
+	case types.LinkKindUnknown:
 	}
+
+	panic("unexpected link kind: " + strconv.Itoa(int(link.Kind)))
 }
 
-func (d *Downloader) getListPagedItems(
+func (d *Downloader) fetchListPagedItems(
 	ctx context.Context,
 	logger zerolog.Logger,
 	accessToken string,
@@ -123,7 +124,7 @@ func (d *Downloader) getListPagedItems(
 	reqURL, err := url.Parse(itemsURL)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to parse page items URL")
-		return nil, fmt.Errorf("parse page items URL: %v", err)
+		return nil, fmt.Errorf("parse page items url: %v", err)
 	}
 
 	reqURL.RawQuery = reqParams.Encode()

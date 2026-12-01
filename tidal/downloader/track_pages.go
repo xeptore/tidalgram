@@ -48,11 +48,11 @@ type trackPage struct {
 }
 
 type trackPageQuery struct {
-	token       string
-	country     string
-	itemsURL    string
-	rejectCuts  bool
-	readCredits bool
+	token             string
+	country           string
+	itemsURL          string
+	rejectCuts        bool
+	shouldReadCredits bool
 }
 
 func (d *Downloader) walkTrackPages(
@@ -62,7 +62,7 @@ func (d *Downloader) walkTrackPages(
 	visit func(ListTrackMeta, TrackCreditsResponse) error,
 ) error {
 	for offset := 0; ; {
-		body, err := d.getListPagedItems(
+		body, err := d.fetchListPagedItems(
 			ctx,
 			logger,
 			query.token,
@@ -111,7 +111,7 @@ func (d *Downloader) walkTrackPages(
 				VolumeNumber: item.VolumeNumber,
 			}
 			var credits TrackCreditsResponse
-			if len(entry.Credits) != 0 && query.readCredits {
+			if len(entry.Credits) != 0 && query.shouldReadCredits {
 				if err := json.Unmarshal(entry.Credits, &credits); err != nil {
 					return fmt.Errorf("decode track credits: %w", err)
 				}

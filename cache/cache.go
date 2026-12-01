@@ -19,10 +19,10 @@ const (
 )
 
 type Cache struct {
-	AlbumsMeta   AlbumsMetaCache
-	Covers       DownloadedCoversCache
-	TrackCredits TrackCreditsCache
-	stop         func()
+	AlbumMetadata AlbumMetadata
+	Covers        DownloadedCovers
+	TrackCredits  TrackCredits
+	stop          func()
 }
 
 func New() *Cache {
@@ -53,22 +53,22 @@ func New() *Cache {
 			downloadedCoversCache.Stop()
 			trackCreditsCache.Stop()
 		}),
-		AlbumsMeta: AlbumsMetaCache{
-			c: albumsMetaCache,
+		AlbumMetadata: AlbumMetadata{
+			entries: albumsMetaCache,
 			pending: pendingFetches{
 				mu:   sync.Mutex{},
 				keys: make(map[string]chan struct{}),
 			},
 		},
-		Covers: DownloadedCoversCache{
-			c: downloadedCoversCache,
+		Covers: DownloadedCovers{
+			entries: downloadedCoversCache,
 			pending: pendingFetches{
 				mu:   sync.Mutex{},
 				keys: make(map[string]chan struct{}),
 			},
 		},
-		TrackCredits: TrackCreditsCache{
-			c: trackCreditsCache,
+		TrackCredits: TrackCredits{
+			entries: trackCreditsCache,
 			pending: pendingFetches{
 				mu:   sync.Mutex{},
 				keys: make(map[string]chan struct{}),
@@ -77,12 +77,12 @@ func New() *Cache {
 	}
 }
 
-type DownloadedCoversCache struct {
-	c       *ccache.Cache[[]byte]
+type DownloadedCovers struct {
+	entries *ccache.Cache[[]byte]
 	pending pendingFetches
 }
 
-func (dcc *DownloadedCoversCache) Fetch(
+func (c *DownloadedCovers) Fetch(
 	ctx context.Context,
 	k string,
 	ttl time.Duration,
@@ -90,8 +90,8 @@ func (dcc *DownloadedCoversCache) Fetch(
 ) (*ccache.Item[[]byte], error) {
 	v, err := fetchCached(
 		ctx,
-		dcc.c,
-		&dcc.pending,
+		c.entries,
+		&c.pending,
 		k,
 		ttl,
 		fetch,
@@ -103,12 +103,12 @@ func (dcc *DownloadedCoversCache) Fetch(
 	return v, nil
 }
 
-type AlbumsMetaCache struct {
-	c       *ccache.Cache[*types.AlbumMeta]
+type AlbumMetadata struct {
+	entries *ccache.Cache[*types.AlbumMeta]
 	pending pendingFetches
 }
 
-func (amc *AlbumsMetaCache) Fetch(
+func (c *AlbumMetadata) Fetch(
 	ctx context.Context,
 	k string,
 	ttl time.Duration,
@@ -116,8 +116,8 @@ func (amc *AlbumsMetaCache) Fetch(
 ) (*ccache.Item[*types.AlbumMeta], error) {
 	v, err := fetchCached(
 		ctx,
-		amc.c,
-		&amc.pending,
+		c.entries,
+		&c.pending,
 		k,
 		ttl,
 		fetch,
@@ -129,12 +129,12 @@ func (amc *AlbumsMetaCache) Fetch(
 	return v, nil
 }
 
-type TrackCreditsCache struct {
-	c       *ccache.Cache[*types.TrackCredits]
+type TrackCredits struct {
+	entries *ccache.Cache[*types.TrackCredits]
 	pending pendingFetches
 }
 
-func (tcc *TrackCreditsCache) Fetch(
+func (c *TrackCredits) Fetch(
 	ctx context.Context,
 	k string,
 	ttl time.Duration,
@@ -142,8 +142,8 @@ func (tcc *TrackCreditsCache) Fetch(
 ) (*ccache.Item[*types.TrackCredits], error) {
 	v, err := fetchCached(
 		ctx,
-		tcc.c,
-		&tcc.pending,
+		c.entries,
+		&c.pending,
 		k,
 		ttl,
 		fetch,
@@ -155,8 +155,8 @@ func (tcc *TrackCreditsCache) Fetch(
 	return v, nil
 }
 
-func (tcc *TrackCreditsCache) Set(k string, v *types.TrackCredits, ttl time.Duration) {
-	tcc.c.Set(k, v, ttl)
+func (c *TrackCredits) Set(k string, v *types.TrackCredits, ttl time.Duration) {
+	c.entries.Set(k, v, ttl)
 }
 
 // Close stops the cache workers. Call it after all cache use has finished.
@@ -171,7 +171,7 @@ type pendingFetches struct {
 
 func fetchCached[T any](
 	ctx context.Context,
-	c *ccache.Cache[T],
+	entries *ccache.Cache[T],
 	pending *pendingFetches,
 	key string,
 	ttl time.Duration,
@@ -182,7 +182,7 @@ func fetchCached[T any](
 		if err := ctx.Err(); nil != err {
 			return nil, fmt.Errorf("fetch canceled: %w", err)
 		}
-		if item := c.Get(key); nil != item && !item.Expired() {
+		if item := entries.Get(key); nil != item && !item.Expired() {
 			return item, nil
 		}
 
@@ -211,7 +211,7 @@ func fetchCached[T any](
 		pending.mu.Unlock()
 	}()
 
-	item, err := c.Fetch(key, ttl, fetch)
+	item, err := entries.Fetch(key, ttl, fetch)
 	if nil != err {
 		return nil, fmt.Errorf("load cache entry: %w", err)
 	}

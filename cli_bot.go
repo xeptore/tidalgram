@@ -15,7 +15,7 @@ import (
 )
 
 func botRun(ctx context.Context, _ *cli.Command, logger zerolog.Logger, conf *config.Config) error {
-	td, err := tidal.NewClient(
+	td, err := tidal.New(
 		logger,
 		conf.Bot.CredsDir,
 		conf.Bot.DownloadsDir,
@@ -88,12 +88,12 @@ func botRun(ctx context.Context, _ *cli.Command, logger zerolog.Logger, conf *co
 func botLogout(ctx context.Context, _ *cli.Command, logger zerolog.Logger, conf *config.Config) error {
 	b, err := bot.NewAPI(ctx, logger, conf.Bot)
 	if nil != err {
-		return fmt.Errorf("create tidalgram API bot: %w", err)
+		return fmt.Errorf("create tidalgram api bot: %w", err)
 	}
 	logger.Info().Dict("account", b.Account.ToDict()).Msg("Bot instance created")
 
 	if err := b.Logout(ctx); nil != err {
-		return fmt.Errorf("logout tidalgram API bot: %w", err)
+		return fmt.Errorf("logout tidalgram api bot: %w", err)
 	}
 	logger.Info().Msg("Bot instance logged out successfully. You can now run the bot locally.")
 
@@ -103,12 +103,12 @@ func botLogout(ctx context.Context, _ *cli.Command, logger zerolog.Logger, conf 
 func botClose(ctx context.Context, _ *cli.Command, logger zerolog.Logger, conf *config.Config) error {
 	b, err := bot.NewAPI(ctx, logger, conf.Bot)
 	if nil != err {
-		return fmt.Errorf("create tidalgram API bot: %w", err)
+		return fmt.Errorf("create tidalgram api bot: %w", err)
 	}
 	logger.Info().Dict("account", b.Account.ToDict()).Msg("Bot instance created")
 
 	if err := b.Close(ctx); nil != err {
-		return fmt.Errorf("close tidalgram API bot: %w", err)
+		return fmt.Errorf("close tidalgram api bot: %w", err)
 	}
 	logger.
 		Info().

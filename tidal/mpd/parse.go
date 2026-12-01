@@ -24,7 +24,7 @@ type Period struct {
 type AdaptationSet struct {
 	ID               string         `xml:"id,attr"`
 	ContentType      string         `xml:"contentType,attr"`
-	MimeType         string         `xml:"mimeType,attr"`
+	MIMEType         string         `xml:"mimeType,attr"`
 	SegmentAlignment bool           `xml:"segmentAlignment,attr"`
 	Representation   Representation `xml:"Representation"`
 }
@@ -46,17 +46,17 @@ type SegmentTemplate struct {
 }
 
 type SegmentTimeline struct {
-	S []S `xml:"S"`
+	Segments []Segment `xml:"S"`
 }
 
-type S struct {
-	D int `xml:"d,attr"`
-	R int `xml:"r,attr,omitempty"`
+type Segment struct {
+	Duration int `xml:"d,attr"`
+	Repeat   int `xml:"r,attr,omitempty"`
 }
 
 type StreamInfo struct {
 	Codec      string
-	MimeType   string
+	MIMEType   string
 	SampleRate int
 	Parts      Parts
 }
@@ -68,14 +68,14 @@ type Parts struct {
 
 func (m *MPD) parts() (*Parts, error) {
 	contentType := m.Period.AdaptationSet.ContentType
-	mimeType := m.Period.AdaptationSet.MimeType
+	mimeType := m.Period.AdaptationSet.MIMEType
 	if contentType != "audio" && !strings.HasPrefix(mimeType, "audio/") {
 		return nil, fmt.Errorf("unexpected content type %q with mime type %q", contentType, mimeType)
 	}
 
 	var partsCount int
-	for _, s := range m.Period.AdaptationSet.Representation.SegmentTemplate.SegmentTimeline.S {
-		partsCount += s.R + 1
+	for _, segment := range m.Period.AdaptationSet.Representation.SegmentTemplate.SegmentTimeline.Segments {
+		partsCount += segment.Repeat + 1
 	}
 
 	return &Parts{
@@ -89,7 +89,7 @@ func ParseStreamInfo(r io.Reader) (*StreamInfo, error) {
 	dec := xml.NewDecoder(r)
 	dec.Strict = true
 	if err := dec.Decode(&mpd); nil != err {
-		return nil, fmt.Errorf("parse MPD: %v", err)
+		return nil, fmt.Errorf("parse mpd: %v", err)
 	}
 
 	parts, err := mpd.parts()
@@ -99,7 +99,7 @@ func ParseStreamInfo(r io.Reader) (*StreamInfo, error) {
 
 	return &StreamInfo{
 		Codec:      mpd.Period.AdaptationSet.Representation.Codecs,
-		MimeType:   mpd.Period.AdaptationSet.MimeType,
+		MIMEType:   mpd.Period.AdaptationSet.MIMEType,
 		SampleRate: mpd.Period.AdaptationSet.Representation.AudioSamplingRate,
 		Parts:      *parts,
 	}, nil

@@ -58,10 +58,10 @@ func connect(
 			return nil, fmt.Errorf("context done: %w", ctxErr)
 		}
 		if nil != runErr {
-			return nil, fmt.Errorf("run Telegram connection: %w", runErr)
+			return nil, fmt.Errorf("run telegram connection: %w", runErr)
 		}
 
-		return nil, errors.New("connection stopped before Telegram initialization")
+		return nil, errors.New("connection stopped before telegram initialization")
 	case <-initDone:
 		if err := ctx.Err(); nil != err {
 			_ = stopFunc()
