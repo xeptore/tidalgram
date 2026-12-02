@@ -119,7 +119,7 @@ func (u *Uploader) sendAlbumTracks(
 	}
 
 	slots := make([]albumSlot, len(tracks))
-	var needsUpload bool
+	cachedCount := 0
 	for i := range tracks {
 		trackLogger := logger.With().Int("index", i).Str("track_id", tracks[i].id).Logger()
 		digest, err := FileSHA256(ctx, trackLogger, tracks[i].audioPath)
@@ -141,10 +141,10 @@ func (u *Uploader) sendAlbumTracks(
 			shouldCacheAfterSend: false,
 		}
 		if !ok {
-			needsUpload = true
 			continue
 		}
 
+		cachedCount++
 		doc := uploaded
 		slots[i].cached = &doc
 		tracks[i].trackProgress.Finish()
@@ -153,8 +153,13 @@ func (u *Uploader) sendAlbumTracks(
 		}
 	}
 
+	logger.Debug().
+		Int("track_count", len(tracks)).
+		Int("cached_count", cachedCount).
+		Msg("Checked Telegram document cache for upload batch")
+
 	var sharedCover tg.InputFileClass
-	if needsUpload && nil != loadSharedCover {
+	if cachedCount < len(tracks) && nil != loadSharedCover {
 		cover, err := loadSharedCover(ctx)
 		if nil != err {
 			return err

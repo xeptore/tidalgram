@@ -38,7 +38,9 @@ func (a *Auth) InitiateLoginFlow(ctx context.Context, logger zerolog.Logger) (*L
 
 	expiresIn := time.Duration(res.ExpiresIn) * time.Second
 	ctx, cancel := context.WithTimeoutCause(ctx, expiresIn, ErrLoginLinkExpired)
-	ticker := time.NewTicker(time.Duration(res.Interval) * pollUnit)
+	pollInterval := time.Duration(res.Interval) * pollUnit
+	ticker := time.NewTicker(pollInterval)
+	logger.Trace().Dur("expires_in", expiresIn).Dur("poll_interval", pollInterval).Msg("TIDAL device authorization issued")
 	// There is one terminal result, even if the caller stops receiving.
 	done := make(chan error, 1)
 
@@ -53,6 +55,8 @@ func (a *Auth) InitiateLoginFlow(ctx context.Context, logger zerolog.Logger) (*L
 				done <- loginContextError(ctx)
 				return
 			case <-ticker.C:
+				started := time.Now()
+				logger.Trace().Msg("Polling TIDAL for device authorization")
 				creds, err := a.poll(ctx, logger, res)
 				if nil != ctx.Err() {
 					done <- loginContextError(ctx)
@@ -60,6 +64,10 @@ func (a *Auth) InitiateLoginFlow(ctx context.Context, logger zerolog.Logger) (*L
 				}
 				if nil != err {
 					if errors.Is(err, ErrUnauthorized) || errors.Is(err, context.DeadlineExceeded) {
+						logger.Trace().
+							Bool("timed_out", errors.Is(err, context.DeadlineExceeded)).
+							Dur("elapsed", time.Since(started)).
+							Msg("TIDAL device authorization poll will retry")
 						continue
 					}
 
@@ -68,6 +76,7 @@ func (a *Auth) InitiateLoginFlow(ctx context.Context, logger zerolog.Logger) (*L
 					return
 				}
 
+				logger.Trace().Dur("elapsed", time.Since(started)).Msg("Saving TIDAL login credentials")
 				err = a.saveLoginCredentials(ctx, creds)
 				if nil != err && nil != ctx.Err() {
 					err = loginContextError(ctx)
@@ -129,10 +138,16 @@ func (a *Auth) issueAuthorizationRequest(
 		CheckRedirect: httputil.StopRedirect,
 		Timeout:       5 * time.Second,
 	}
+	logger.Trace().Dur("timeout", client.Timeout).Msg("Sending TIDAL device authorization request")
+	started := time.Now()
 	resp, err := client.Do(req)
 	if nil != err {
 		return nil, fmt.Errorf("issue device authorization request: %w", err)
 	}
+	logger.Trace().
+		Int("status_code", resp.StatusCode).
+		Dur("elapsed", time.Since(started)).
+		Msg("Received TIDAL device authorization response headers")
 	defer func() {
 		if closeErr := resp.Body.Close(); nil != closeErr {
 			err = errors.Join(err, fmt.Errorf("close response body: %w", closeErr))
@@ -219,10 +234,16 @@ func (a *Auth) poll(ctx context.Context, logger zerolog.Logger, r *authorization
 		CheckRedirect: httputil.StopRedirect,
 		Timeout:       10 * time.Second,
 	}
+	logger.Trace().Dur("timeout", client.Timeout).Msg("Sending TIDAL token request")
+	started := time.Now()
 	resp, err := client.Do(req)
 	if nil != err {
 		return nil, fmt.Errorf("issue token request: %w", err)
 	}
+	logger.Trace().
+		Int("status_code", resp.StatusCode).
+		Dur("elapsed", time.Since(started)).
+		Msg("Received TIDAL token response headers")
 	defer func() {
 		if closeErr := resp.Body.Close(); nil != closeErr {
 			err = errors.Join(err, fmt.Errorf("close response body: %w", closeErr))
@@ -319,10 +340,16 @@ func (a *Auth) fetchMe(ctx context.Context, logger zerolog.Logger, token string)
 		CheckRedirect: httputil.StopRedirect,
 		Timeout:       5 * time.Second,
 	}
+	logger.Trace().Dur("timeout", client.Timeout).Msg("Sending TIDAL account profile request")
+	started := time.Now()
 	resp, err := client.Do(req)
 	if nil != err {
 		return nil, fmt.Errorf("send me request: %w", err)
 	}
+	logger.Trace().
+		Int("status_code", resp.StatusCode).
+		Dur("elapsed", time.Since(started)).
+		Msg("Received TIDAL account profile response headers")
 	defer func() {
 		if closeErr := resp.Body.Close(); nil != closeErr {
 			err = errors.Join(err, fmt.Errorf("close me response body: %w", closeErr))

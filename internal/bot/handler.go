@@ -88,6 +88,7 @@ func NewTidalURLHandler(
 
 		jobCtx, release, ok := worker.TryAcquireJob(ctx)
 		if !ok {
+			logger.Debug().Msg("Download job declined because another job is active")
 			msg := "🈵 Another download is in progress. Try again later."
 			return send(ctx, msg)
 		}
@@ -97,6 +98,9 @@ func NewTidalURLHandler(
 		if len(links) == 0 {
 			return nil
 		}
+
+		jobStarted := time.Now()
+		logger.Info().Int("link_count", len(links)).Msg("Download job started")
 
 		var notice strings.Builder
 		notice.WriteString("🚧 Downloading links:")
@@ -112,6 +116,10 @@ func NewTidalURLHandler(
 		}
 
 		for i, link := range links {
+			linkLogger := logger.With().
+				Str("link_id", link.ID).
+				Str("link_kind", link.Kind.String()).
+				Logger()
 			timer := time.NewTimer(time.Duration(i) * time.Second)
 			select {
 			case <-jobCtx.Done():
@@ -119,6 +127,7 @@ func NewTidalURLHandler(
 			}
 			timer.Stop()
 			if jobCtx.Err() != nil {
+				linkLogger.Info().Err(context.Cause(jobCtx)).Msg("Job canceled before downloading link")
 				return sendCancellationNotice(jobCtx, send, downloadCanceledMessage(jobCtx))
 			}
 
@@ -127,47 +136,66 @@ func NewTidalURLHandler(
 				return err
 			}
 
-			logger.Debug().Str("link_id", link.ID).Str("link_kind", link.Kind.String()).Msg("Parsed link")
-			if err := td.TryDownloadLink(jobCtx, logger, link); err != nil {
+			downloadStarted := time.Now()
+			linkLogger.Debug().Msg("Downloading TIDAL link")
+			if err := td.TryDownloadLink(jobCtx, linkLogger, link); err != nil {
 				switch {
 				case errors.Is(err, context.DeadlineExceeded):
+					linkLogger.Warn().Dur("elapsed", time.Since(downloadStarted)).Msg("TIDAL download timed out")
 					return send(jobCtx, "⌛️ Download request timed out. You might need to increase the timeout.")
 				case errors.Is(err, context.Canceled):
+					linkLogger.Info().
+						Err(context.Cause(jobCtx)).
+						Dur("elapsed", time.Since(downloadStarted)).
+						Msg("TIDAL download canceled")
 					return sendCancellationNotice(jobCtx, send, downloadCanceledMessage(jobCtx))
 				case errors.Is(err, tidal.ErrLoginRequired):
+					linkLogger.Warn().Msg("TIDAL download requires login")
 					return send(jobCtx, "🔑 Tidal login required. Use /"+tidalLoginCommand+" command to authorize the bot.")
 				case errors.Is(err, tidal.ErrTokenRefreshed):
+					linkLogger.Warn().Msg("TIDAL download stopped after token refresh")
 					return send(jobCtx, "🔄 Tidal login token just got refreshed. Retry in a few seconds.")
 				case errors.Is(err, tidal.ErrUnsupportedArtistLinkKind):
+					linkLogger.Debug().Msg("Unsupported TIDAL link kind")
 					return send(jobCtx, "🈲 Artist links are not supported yet.")
 				case errors.Is(err, tidal.ErrUnsupportedVideoLinkKind):
+					linkLogger.Debug().Msg("Unsupported TIDAL link kind")
 					return send(jobCtx, "🈲 Video links are not supported yet.")
 				}
 
-				logger.Error().Err(err).Str("link_id", link.ID).Str("link_kind", link.Kind.String()).Msg("failed to download link")
+				linkLogger.Error().Err(err).Dur("elapsed", time.Since(downloadStarted)).Msg("TIDAL download failed")
 
 				return send(jobCtx, "❌ Failed to download "+link.Kind.String()+" `"+link.ID+"`. See logs for details.")
 			}
 
+			linkLogger.Info().Dur("elapsed", time.Since(downloadStarted)).Msg("TIDAL download completed")
 			msg = "📤 Tidal " + link.Kind.String() + " `" + link.ID + "` downloaded. Uploading to Telegram..."
 			if err := send(jobCtx, msg); err != nil {
 				return err
 			}
 
 			notifyEmptyVolume := func(volume int) error {
+				linkLogger.Warn().Int("volume", volume).Msg("Volume has no stream-ready tracks")
 				return send(jobCtx, fmt.Sprintf("No stream-ready tracks for volume %d.", volume))
 			}
+			uploadStarted := time.Now()
+			linkLogger.Debug().Msg("Uploading link to Telegram")
 			if err := up.Upload(
 				jobCtx,
-				logger,
+				linkLogger,
 				td.DownloadsDirFs,
 				link,
 				notifyEmptyVolume,
 			); err != nil {
 				switch {
 				case errors.Is(err, context.DeadlineExceeded):
+					linkLogger.Warn().Dur("elapsed", time.Since(uploadStarted)).Msg("Telegram upload timed out")
 					return send(jobCtx, "⌛️ Upload request timed out. You might need to increase the timeout.")
 				case errors.Is(err, context.Canceled):
+					linkLogger.Info().
+						Err(context.Cause(jobCtx)).
+						Dur("elapsed", time.Since(uploadStarted)).
+						Msg("Telegram upload canceled")
 					if errors.Is(context.Cause(jobCtx), ErrJobCanceled) {
 						return sendCancellationNotice(jobCtx, send, "⏹️ Upload was canceled.")
 					}
@@ -177,21 +205,19 @@ func NewTidalURLHandler(
 					return sendCancellationNotice(jobCtx, send, msg)
 				}
 
-				logger.Error().
-					Err(err).
-					Str("link_id", link.ID).
-					Str("link_kind", link.Kind.String()).
-					Msg("failed to upload to Telegram")
+				linkLogger.Error().Err(err).Dur("elapsed", time.Since(uploadStarted)).Msg("Telegram upload failed")
 
 				return send(jobCtx, "❌ Failed to upload to Telegram. See logs for details.")
 			}
 
+			linkLogger.Info().Dur("elapsed", time.Since(uploadStarted)).Msg("Telegram upload completed")
 			msg = "✅ Tidal " + link.Kind.String() + " `" + link.ID + "` was successfully uploaded."
 			if err := send(jobCtx, msg); err != nil {
 				return err
 			}
 		}
 
+		logger.Info().Int("link_count", len(links)).Dur("elapsed", time.Since(jobStarted)).Msg("Download job completed")
 		return send(jobCtx, "✅ Tidal links were successfully uploaded.")
 	}
 }
@@ -265,16 +291,22 @@ func NewTidalLoginCommandHandler(ctx context.Context, logger zerolog.Logger, td 
 	sem := semaphore.NewWeighted(1)
 
 	return func(b *gotgbot.Bot, u *ext.Context) error {
-		if u.EffectiveMessage.Chat.Type != "private" || u.EffectiveMessage.Chat.Id != u.EffectiveSender.Id() {
-			return ext.EndGroups
-		}
-
 		logger := logger.
 			With().
 			Int64("chat_id", u.EffectiveMessage.Chat.Id).
 			Int64("message_id", u.EffectiveMessage.MessageId).
 			Int64("sender_id", u.EffectiveSender.Id()).
 			Logger()
+		started := time.Now()
+		logger.Trace().Msg("TIDAL login command received")
+		defer func() {
+			logger.Trace().Dur("elapsed", time.Since(started)).Msg("TIDAL login command exited")
+		}()
+
+		if u.EffectiveMessage.Chat.Type != "private" || u.EffectiveMessage.Chat.Id != u.EffectiveSender.Id() {
+			logger.Trace().Str("chat_type", u.EffectiveMessage.Chat.Type).Msg("TIDAL login requires a private chat")
+			return ext.EndGroups
+		}
 
 		sendOpt := &gotgbot.SendMessageOpts{ //nolint:exhaustruct_v5
 			LinkPreviewOptions: &gotgbot.LinkPreviewOptions{IsDisabled: true}, //nolint:exhaustruct_v5
@@ -285,14 +317,19 @@ func NewTidalLoginCommandHandler(ctx context.Context, logger zerolog.Logger, td 
 		chatID := u.EffectiveMessage.Chat.Id
 
 		send := func(ctx context.Context, msg string) error {
+			replyStarted := time.Now()
+			logger.Trace().Msg("Sending TIDAL login reply to Telegram")
 			if _, err := b.SendMessageWithContext(ctx, chatID, msg, sendOpt); nil != err {
+				logger.Trace().Dur("elapsed", time.Since(replyStarted)).Msg("Telegram rejected or failed to deliver TIDAL login reply")
 				return fmt.Errorf("send message: %w", err)
 			}
 
+			logger.Trace().Dur("elapsed", time.Since(replyStarted)).Msg("Telegram accepted TIDAL login reply")
 			return nil
 		}
 
 		if !sem.TryAcquire(1) {
+			logger.Trace().Msg("Another TIDAL login is already running")
 			msg := "🈵 Another login flow is in progress. Try again later."
 			return send(ctx, msg)
 		}
@@ -300,9 +337,11 @@ func NewTidalLoginCommandHandler(ctx context.Context, logger zerolog.Logger, td 
 
 		loginCtx, cancelLogin := context.WithCancel(ctx)
 		defer cancelLogin()
+		logger.Trace().Msg("Starting TIDAL device authorization")
 		link, wait, err := td.TryInitiateLoginFlow(loginCtx, logger)
 		if nil != err {
 			if errors.Is(err, context.DeadlineExceeded) {
+				logger.Warn().Dur("elapsed", time.Since(started)).Msg("TIDAL device authorization timed out")
 				msg := "⏳ Tidal login request timed out. You might need to increase the timeout."
 				return send(ctx, msg)
 			}
@@ -318,6 +357,7 @@ func NewTidalLoginCommandHandler(ctx context.Context, logger zerolog.Logger, td 
 		}
 
 		defer func() {
+			logger.Trace().Msg("Stopping TIDAL login polling")
 			cancelLogin()
 			for err := range wait {
 				if nil != err && !errors.Is(err, context.Canceled) {
@@ -340,8 +380,10 @@ func NewTidalLoginCommandHandler(ctx context.Context, logger zerolog.Logger, td 
 			return err
 		}
 
+		logger.Trace().Msg("Waiting for TIDAL device authorization to complete")
 		if err := <-wait; nil != err {
 			if errors.Is(err, tidal.ErrLoginLinkExpired) {
+				logger.Trace().Msg("TIDAL device authorization expired")
 				msg := "⏳ Login link expired. You might need to start the login flow again."
 				return send(ctx, msg)
 			}
@@ -356,6 +398,7 @@ func NewTidalLoginCommandHandler(ctx context.Context, logger zerolog.Logger, td 
 			return send(ctx, "❌ Login wait failed due to unexpected error. See logs for details.")
 		}
 
+		logger.Trace().Msg("TIDAL device authorization completed")
 		msg = "✅ Login successful. You can now use the bot to download Tidal links."
 
 		return send(ctx, msg)

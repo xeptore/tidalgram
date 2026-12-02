@@ -97,10 +97,12 @@ func (c *Client) TryDownloadLink(ctx context.Context, logger zerolog.Logger, lin
 				}
 
 				if errors.Is(err, context.DeadlineExceeded) {
+					logger.Debug().Msg("TIDAL download attempt timed out")
 					return retry.RetryableError(context.DeadlineExceeded)
 				}
 
 				if errors.Is(err, ErrTokenRefreshRequired) {
+					logger.Debug().Msg("Refreshing TIDAL token before retrying download")
 					if err := c.auth.RefreshToken(ctx, logger); nil != err {
 						if errors.Is(err, context.Canceled) {
 							return context.Canceled
@@ -117,6 +119,7 @@ func (c *Client) TryDownloadLink(ctx context.Context, logger zerolog.Logger, lin
 						return fmt.Errorf("refresh token: %w", err)
 					}
 
+					logger.Debug().Msg("TIDAL token refreshed")
 					return retry.RetryableError(ErrTokenRefreshed)
 				}
 

@@ -146,6 +146,7 @@ func (s *TrackService) SendTrack(ctx context.Context, peer InputPeer, trackID st
 		return fmt.Errorf("read cached telegram document: %w", err)
 	}
 	if !ok {
+		logger.Debug().Msg("No cached Telegram document for track audio")
 		// The bot runs one download job at a time, so a miss here is not single-flighted.
 		return s.uploadAndRemember(
 			ctx,
@@ -156,6 +157,7 @@ func (s *TrackService) SendTrack(ctx context.Context, peer InputPeer, trackID st
 		)
 	}
 
+	logger.Debug().Msg("Sending cached Telegram document")
 	err = s.sender.SendUploadedDocument(
 		ctx,
 		logger,
@@ -248,9 +250,11 @@ func recoverUploadedDocument(
 	trackID, digest string,
 	uploaded UploadedDocument,
 ) (*UploadedDocument, error) {
+	logger.Debug().Msg("Refreshing expired Telegram document reference")
 	refreshed, err := sender.RefreshUploadedDocument(ctx, logger, uploaded)
 	if err != nil {
 		if IsMessageNotAccessible(err) {
+			logger.Debug().Msg("Telegram reference message is inaccessible, uploading again")
 			return nil, nil
 		}
 
