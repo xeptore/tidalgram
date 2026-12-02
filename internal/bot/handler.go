@@ -20,11 +20,7 @@ import (
 	"github.com/xeptore/tidalgram/internal/tidal/types"
 )
 
-const (
-	tidalLoginCommand = "tidal_login"
-	codeBlockOpenTxt  = "```txt"
-	codeBlockClose    = "```"
-)
+const tidalLoginCommand = "tidal_login"
 
 var ErrNotPapaOrMama = errors.New("bot: sender is not papa or mama")
 
@@ -46,7 +42,7 @@ func NewChainHandler(handlers ...handlers.Response) handlers.Response {
 
 func NewPapaOrMamaOnlyGuard(papaID int64, mamaID int64) handlers.Response {
 	return func(b *gotgbot.Bot, u *ext.Context) error {
-		if u.EffectiveSender == nil {
+		if u.EffectiveMessage == nil || u.EffectiveSender == nil || !u.EffectiveSender.IsUser() {
 			return ErrNotPapaOrMama
 		}
 
@@ -150,16 +146,7 @@ func NewTidalURLHandler(
 					return send(jobCtx, "🈲 Video links are not supported yet.")
 				}
 
-				msg := strings.Join(
-					[]string{
-						"❌ Failed to download " + link.Kind.String() + " `" + link.ID + "`. Insult logs for details.",
-						"",
-						codeBlockOpenTxt,
-						err.Error(),
-						codeBlockClose,
-					},
-					"\n",
-				)
+				msg := "❌ Failed to download " + link.Kind.String() + " `" + link.ID + "`. See logs for details."
 				if err := send(jobCtx, msg); err != nil {
 					return err
 				}
@@ -197,16 +184,7 @@ func NewTidalURLHandler(
 					return sendCancellationNotice(jobCtx, send, msg)
 				}
 
-				msg := strings.Join(
-					[]string{
-						"❌ Failed to upload to Telegram. Insult logs for details.",
-						"",
-						codeBlockOpenTxt,
-						err.Error(),
-						codeBlockClose,
-					},
-					"\n",
-				)
+				msg := "❌ Failed to upload to Telegram. See logs for details."
 				if err := send(jobCtx, msg); err != nil {
 					return err
 				}
@@ -295,6 +273,10 @@ func NewTidalLoginCommandHandler(ctx context.Context, logger zerolog.Logger, td 
 	sem := semaphore.NewWeighted(1)
 
 	return func(b *gotgbot.Bot, u *ext.Context) error {
+		if u.EffectiveMessage.Chat.Type != "private" || u.EffectiveMessage.Chat.Id != u.EffectiveSender.Id() {
+			return ext.EndGroups
+		}
+
 		logger := logger.
 			With().
 			Int64("chat_id", u.EffectiveMessage.Chat.Id).
@@ -303,7 +285,7 @@ func NewTidalLoginCommandHandler(ctx context.Context, logger zerolog.Logger, td 
 			Logger()
 
 		sendOpt := &gotgbot.SendMessageOpts{ //nolint:exhaustruct_v5
-			ParseMode: gotgbot.ParseModeMarkdown,
+			LinkPreviewOptions: &gotgbot.LinkPreviewOptions{IsDisabled: true}, //nolint:exhaustruct_v5
 			ReplyParameters: &gotgbot.ReplyParameters{ //nolint:exhaustruct_v5
 				MessageId: u.EffectiveMessage.MessageId,
 			},
@@ -338,16 +320,7 @@ func NewTidalLoginCommandHandler(ctx context.Context, logger zerolog.Logger, td 
 				return sendCancellationNotice(ctx, send, msg)
 			}
 
-			msg := strings.Join(
-				[]string{
-					"❌ Failed to initiate login flow. Necessary information is logged.",
-					"",
-					codeBlockOpenTxt,
-					err.Error(),
-					codeBlockClose,
-				},
-				"\n",
-			)
+			msg := "❌ Failed to initiate login flow. Necessary information is logged."
 			if err := send(ctx, msg); nil != err {
 				return err
 			}
@@ -371,7 +344,7 @@ func NewTidalLoginCommandHandler(ctx context.Context, logger zerolog.Logger, td 
 				"🚀 Tidal login flow initiated. Please visit the following link to authorize the bot:",
 				"🔗 " + link.URL,
 				"",
-				"⏳ The link will expire in **" + link.ExpiresIn.String() + "**.",
+				"⏳ The link will expire in " + link.ExpiresIn.String() + ".",
 				"🔔 You will be notified when the login flow is complete.",
 			},
 			"\n",
@@ -391,16 +364,7 @@ func NewTidalLoginCommandHandler(ctx context.Context, logger zerolog.Logger, td 
 				return sendCancellationNotice(ctx, send, msg)
 			}
 
-			msg := strings.Join(
-				[]string{
-					"❌ Login wait failed due to unexpected error. See logs for details.",
-					"",
-					codeBlockOpenTxt,
-					err.Error(),
-					codeBlockClose,
-				},
-				"\n",
-			)
+			msg := "❌ Login wait failed due to unexpected error. See logs for details."
 			if err := send(ctx, msg); nil != err {
 				return err
 			}

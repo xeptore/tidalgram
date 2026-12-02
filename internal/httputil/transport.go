@@ -17,3 +17,8 @@ func NewTransport(proxy func(*http.Request) (*url.URL, error)) *http.Transport {
 
 	return transport
 }
+
+// StopRedirect keeps credentials on the endpoint that received the original request.
+func StopRedirect(_ *http.Request, _ []*http.Request) error {
+	return http.ErrUseLastResponse
+}

@@ -119,7 +119,7 @@ func (a *Auth) saveLoginCredentials(ctx context.Context, creds *Credentials) err
 func extractExpiresAt(accessToken string) (time.Time, error) {
 	splits := strings.SplitN(accessToken, ".", 3)
 	if len(splits) != 3 {
-		return time.Time{}, fmt.Errorf("unexpected access token format: %s", accessToken)
+		return time.Time{}, errors.New("unexpected access token format")
 	}
 
 	var obj struct {
@@ -128,7 +128,7 @@ func extractExpiresAt(accessToken string) (time.Time, error) {
 	payload := strings.NewReader(splits[1])
 	dec := base64.NewDecoder(base64.RawURLEncoding, payload)
 	if err := json.UnmarshalRead(dec, &obj); nil != err {
-		return time.Time{}, fmt.Errorf("decode access token payload: %v", err)
+		return time.Time{}, errors.New("invalid access token payload")
 	}
 
 	return time.Unix(obj.ExpiresAt, 0).UTC(), nil

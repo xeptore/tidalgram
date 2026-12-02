@@ -441,7 +441,11 @@ func (d *Downloader) downloadTrackCredits(
 
 	var included []trackCreditsIncludedItem
 	for page := 0; ; page++ {
-		logger := logger.With().Int("page", page).Str("page_url", pageURL.String()).Logger()
+		const maxCreditsPages = 32
+		if page >= maxCreditsPages {
+			return nil, errors.New("track credits exceed page limit")
+		}
+		logger := logger.With().Int("page", page).Logger()
 
 		pageIncluded, next, err := d.fetchTrackCreditsPage(
 			ctx,
@@ -489,8 +493,9 @@ func (d *Downloader) fetchTrackCreditsPage(
 	req.Header.Add("Authorization", "Bearer "+accessToken)
 
 	client := http.Client{ //nolint:exhaustruct_v5
-		Transport: d.transport,
-		Timeout:   time.Duration(d.conf.Timeouts.GetTrackCredits) * time.Second,
+		Transport:     d.transport,
+		CheckRedirect: httputil.StopRedirect,
+		Timeout:       time.Duration(d.conf.Timeouts.GetTrackCredits) * time.Second,
 	}
 	resp, err := client.Do(req)
 	if nil != err {
@@ -603,21 +608,21 @@ func (d *Downloader) fetchTrackCreditsPage(
 }
 
 func absoluteOpenAPIURL(pathAndQuery string) (*url.URL, error) {
-	if strings.HasPrefix(pathAndQuery, "https://") || strings.HasPrefix(pathAndQuery, "http://") {
-		u, err := url.Parse(pathAndQuery)
-		if nil != err {
-			return nil, fmt.Errorf("parse absolute openapi url: %w", err)
+	if strings.HasPrefix(pathAndQuery, "/") && !strings.HasPrefix(pathAndQuery, "//") {
+		if strings.HasPrefix(pathAndQuery, "/v2/") {
+			pathAndQuery = "https://openapi.tidal.com" + pathAndQuery
+		} else {
+			pathAndQuery = openAPIBaseURL + pathAndQuery
 		}
-
-		return u, nil
-	}
-	if !strings.HasPrefix(pathAndQuery, "/") {
-		return nil, fmt.Errorf("unexpected relative openapi path: %s", pathAndQuery)
 	}
 
-	u, err := url.Parse(openAPIBaseURL + pathAndQuery)
+	u, err := url.Parse(pathAndQuery)
 	if nil != err {
-		return nil, fmt.Errorf("parse openapi url: %w", err)
+		return nil, errors.New("invalid OpenAPI page URL")
+	}
+	if u.Scheme != httpsScheme || u.User != nil ||
+		(u.Host != "openapi.tidal.com" && u.Host != "openapi.tidal.com:443") || u.Fragment != "" {
+		return nil, errors.New("untrusted OpenAPI page destination")
 	}
 
 	return u, nil
@@ -1038,11 +1043,16 @@ func embedTrackAttributes(
 	}()
 	trackFilenameExt := filepath.Join(outputDir, "track."+attrs.Ext)
 
-	args := make([]string, 0, 10+len(metaTags)+1)
+	args := make([]string, 0, 18+len(metaArgs)+1)
 	args = append(
 		args,
+		"-nostdin", "-v", "error",
+		"-protocol_whitelist", "file",
+		"-format_whitelist", "mov,flac",
 		"-i",
 		trackFilePath,
+		"-protocol_whitelist", "file",
+		"-f", "image2",
 		"-i",
 		attrs.CoverPath,
 		"-map",

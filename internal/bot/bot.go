@@ -144,7 +144,10 @@ func fillAccount(b *gotgbot.Bot) Account {
 }
 
 func NewHTTPClient(proxy func(*http.Request) (*url.URL, error)) http.Client {
-	return http.Client{Transport: httputil.NewTransport(proxy)} //nolint:exhaustruct_v5
+	return http.Client{ //nolint:exhaustruct_v5
+		Transport:     httputil.NewTransport(proxy),
+		CheckRedirect: httputil.StopRedirect,
+	}
 }
 
 func (b *Bot) Start(ctx context.Context) error {
@@ -423,7 +426,7 @@ func IsTidalURL(msg string) bool {
 		return false
 	}
 
-	if u.Scheme != "https" {
+	if u.Scheme != "https" || u.User != nil {
 		return false
 	}
 
@@ -434,7 +437,7 @@ func IsTidalURL(msg string) bool {
 	}
 
 	pathParts := tidal.NormalizePathParts(u.Path)
-	if len(pathParts) < 2 {
+	if len(pathParts) != 2 || !types.ValidMediaID(pathParts[1]) {
 		return false
 	}
 	// A trailing "u" marks a shared link and requires an ID before it.

@@ -11,7 +11,9 @@ eot
 RUN useradd -m -u 1001 dev
 USER dev
 WORKDIR /home/dev/src
-COPY --chown=dev:dev . .
+COPY --chown=dev:dev go.mod go.sum Taskfile.yaml ./
+COPY --chown=dev:dev cmd/ ./cmd/
+COPY --chown=dev:dev internal/ ./internal/
 RUN CGO_ENABLED=0 GOARCH=${TARGETARCH} task build
 
 FROM lscr.io/linuxserver/ffmpeg:version-9.0-cli

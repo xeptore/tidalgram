@@ -3,7 +3,9 @@ package httputil
 import (
 	"encoding/json/v2"
 	"encoding/xml"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 )
@@ -58,4 +60,18 @@ func IsTooManyErrorResponse(resp *http.Response, respBody []byte) (bool, error) 
 	}
 
 	return responseBody.Code == "AccessDenied" && responseBody.Message == "Access Denied", nil
+}
+
+// ReadResponseBody bounds buffered TIDAL metadata, manifests, covers, and error responses.
+func ReadResponseBody(body io.Reader) ([]byte, error) {
+	const maxBytes = 16 << 20
+	data, err := io.ReadAll(io.LimitReader(body, maxBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read HTTP response: %w", err)
+	}
+	if len(data) > maxBytes {
+		return nil, errors.New("HTTP response exceeds size limit")
+	}
+
+	return data, nil
 }

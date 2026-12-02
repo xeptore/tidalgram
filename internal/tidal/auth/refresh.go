@@ -71,7 +71,11 @@ func (a *Auth) refreshToken(ctx context.Context, logger zerolog.Logger) (creds *
 		"Basic "+base64.StdEncoding.Strict().EncodeToString([]byte(clientID+":"+clientSecret)),
 	)
 
-	client := http.Client{Transport: a.transport, Timeout: 5 * time.Second} //nolint:exhaustruct_v5
+	client := http.Client{ //nolint:exhaustruct_v5
+		Transport:     a.transport,
+		CheckRedirect: httputil.StopRedirect,
+		Timeout:       5 * time.Second,
+	}
 	resp, err := client.Do(req)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to issue refresh token request")
@@ -87,7 +91,7 @@ func (a *Auth) refreshToken(ctx context.Context, logger zerolog.Logger) (creds *
 	switch code := resp.StatusCode; code {
 	case http.StatusOK:
 	case http.StatusUnauthorized:
-		respBytes, err := io.ReadAll(resp.Body)
+		respBytes, err := httputil.ReadResponseBody(resp.Body)
 		if nil != err {
 			logger.Error().Err(err).Msg("Failed to read 401 response body")
 			return nil, fmt.Errorf("read 401 response body: %w", err)
@@ -125,7 +129,7 @@ func (a *Auth) refreshToken(ctx context.Context, logger zerolog.Logger) (creds *
 
 		return nil, fmt.Errorf("received unknown 401 response with body: %s", string(respBytes))
 	case http.StatusBadRequest:
-		respBytes, err := io.ReadAll(resp.Body)
+		respBytes, err := httputil.ReadResponseBody(resp.Body)
 		if nil != err {
 			logger.Error().Err(err).Msg("Failed to read 400 response body")
 			return nil, fmt.Errorf("read 400 response body: %w", err)
@@ -170,7 +174,7 @@ func (a *Auth) refreshToken(ctx context.Context, logger zerolog.Logger) (creds *
 		return nil, fmt.Errorf("unexpected status code %d with body: %s", code, string(respBytes))
 	}
 
-	respBytes, err := io.ReadAll(resp.Body)
+	respBytes, err := httputil.ReadResponseBody(resp.Body)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to read 200 response body")
 		return nil, fmt.Errorf("read 200 response body: %w", err)

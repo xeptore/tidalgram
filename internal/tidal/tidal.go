@@ -78,6 +78,10 @@ var (
 )
 
 func (c *Client) TryDownloadLink(ctx context.Context, logger zerolog.Logger, link types.Link) error {
+	if !types.ValidMediaID(link.ID) {
+		return errors.New("invalid TIDAL media ID")
+	}
+
 	err := retry.Do(
 		ctx,
 		retry.WithMaxRetries(3, retry.NewFibonacci(1*time.Second)),

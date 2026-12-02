@@ -15,6 +15,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"github.com/xeptore/tidalgram/internal/httputil"
 	"github.com/xeptore/tidalgram/internal/must"
 )
 
@@ -127,7 +128,11 @@ func (a *Auth) issueAuthorizationRequest(
 	req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Add("Accept", "application/json")
 
-	client := http.Client{Transport: a.transport, Timeout: 5 * time.Second} //nolint:exhaustruct_v5
+	client := http.Client{ //nolint:exhaustruct_v5
+		Transport:     a.transport,
+		CheckRedirect: httputil.StopRedirect,
+		Timeout:       5 * time.Second,
+	}
 	resp, err := client.Do(req)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to issue device authorization request")
@@ -155,7 +160,7 @@ func (a *Auth) issueAuthorizationRequest(
 		return nil, fmt.Errorf("unexpected status code %d with body: %s", resp.StatusCode, string(respBytes))
 	}
 
-	respBytes, err := io.ReadAll(resp.Body)
+	respBytes, err := httputil.ReadResponseBody(resp.Body)
 	if nil != err {
 		logger.Error().Err(err).Int("status_code", resp.StatusCode).Msg("Failed to read response body")
 		return nil, fmt.Errorf("read response body: %w", err)
@@ -171,6 +176,10 @@ func (a *Auth) issueAuthorizationRequest(
 	if err := json.Unmarshal(respBytes, &respBody); nil != err {
 		logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to decode 200 response body")
 		return nil, fmt.Errorf("decode 200 response body: %w", err)
+	}
+
+	if respBody.VerificationURI != "link.tidal.com" || respBody.UserCode == "" {
+		return nil, errors.New("invalid device verification link")
 	}
 
 	//nolint:exhaustruct_v5
@@ -221,7 +230,11 @@ func (a *Auth) poll(ctx context.Context, logger zerolog.Logger, r *authorization
 		"Basic "+base64.StdEncoding.Strict().EncodeToString([]byte(clientID+":"+clientSecret)),
 	)
 
-	client := http.Client{Transport: a.transport, Timeout: 10 * time.Second} //nolint:exhaustruct_v5
+	client := http.Client{ //nolint:exhaustruct_v5
+		Transport:     a.transport,
+		CheckRedirect: httputil.StopRedirect,
+		Timeout:       10 * time.Second,
+	}
 	resp, err := client.Do(req)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to issue token request")
@@ -237,7 +250,7 @@ func (a *Auth) poll(ctx context.Context, logger zerolog.Logger, r *authorization
 	switch code := resp.StatusCode; code {
 	case http.StatusOK:
 	case http.StatusBadRequest:
-		respBytes, err := io.ReadAll(resp.Body)
+		respBytes, err := httputil.ReadResponseBody(resp.Body)
 		if nil != err {
 			logger.Error().Err(err).Msg("Failed to read 400 response body")
 			return nil, fmt.Errorf("read 400 response body: %w", err)
@@ -283,7 +296,7 @@ func (a *Auth) poll(ctx context.Context, logger zerolog.Logger, r *authorization
 		return nil, fmt.Errorf("unexpected status code %d with body: %s", code, string(respBytes))
 	}
 
-	respBytes, err := io.ReadAll(resp.Body)
+	respBytes, err := httputil.ReadResponseBody(resp.Body)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to read response body")
 		return nil, fmt.Errorf("read response body: %w", err)
@@ -335,7 +348,11 @@ func (a *Auth) fetchMe(ctx context.Context, logger zerolog.Logger, token string)
 	req.Header.Add("Authorization", "Bearer "+token)
 	req.Header.Add("Accept", "application/json")
 
-	client := http.Client{Transport: a.transport, Timeout: 5 * time.Second} //nolint:exhaustruct_v5
+	client := http.Client{ //nolint:exhaustruct_v5
+		Transport:     a.transport,
+		CheckRedirect: httputil.StopRedirect,
+		Timeout:       5 * time.Second,
+	}
 	resp, err := client.Do(req)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to send me request")
@@ -364,7 +381,7 @@ func (a *Auth) fetchMe(ctx context.Context, logger zerolog.Logger, token string)
 		return nil, fmt.Errorf("unexpected status code %d with body: %s", resp.StatusCode, string(respBytes))
 	}
 
-	respBytes, err := io.ReadAll(resp.Body)
+	respBytes, err := httputil.ReadResponseBody(resp.Body)
 	if nil != err {
 		logger.Error().Err(err).Msg("Failed to read response body")
 		return nil, fmt.Errorf("read response body: %w", err)

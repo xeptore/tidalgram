@@ -248,6 +248,10 @@ func (u *Uploader) Upload(
 	link types.Link,
 	notifyEmptyVolume func(int) error,
 ) (err error) {
+	if !types.ValidMediaID(link.ID) {
+		return errors.New("invalid TIDAL media ID")
+	}
+
 	defer func() {
 		if nil == err {
 			if err := u.peer.ReadHistory(ctx, u.client); nil != err {
@@ -520,6 +524,9 @@ func (u *Uploader) sendTrackBatches(
 		}
 		tracks := make([]albumTrack, len(ids))
 		for i, id := range ids {
+			if !types.ValidMediaID(id) {
+				return errors.New("invalid stored track ID")
+			}
 			track, err := loadTrack(id)
 			if err != nil {
 				return fmt.Errorf("prepare track %s: %w", id, err)

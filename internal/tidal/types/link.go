@@ -39,3 +39,19 @@ type Link struct {
 	Kind LinkKind
 	ID   string
 }
+
+// ValidMediaID reports whether id can be used as a single URL and file path component.
+func ValidMediaID(id string) bool {
+	if len(id) == 0 || len(id) > 128 {
+		return false
+	}
+	for _, c := range id {
+		if c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '-' || c == '_' {
+			continue
+		}
+
+		return false
+	}
+
+	return true
+}

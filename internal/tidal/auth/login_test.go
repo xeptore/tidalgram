@@ -29,7 +29,7 @@ func (body loginTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 const validLoginTransport loginTransport = `{
 	"deviceCode":"device",
 	"userCode":"user",
-	"verificationUri":"example.com",
+	"verificationUri":"link.tidal.com",
 	"expiresIn":60,
 	"interval":30
 }`
@@ -94,7 +94,8 @@ func TestLoginRejectsInvalidPollingInterval(t *testing.T) {
 	t.Parallel()
 
 	logger := zerolog.Nop()
-	client, err := auth.New(logger, t.TempDir(), loginTransport(`{"expiresIn":60,"interval":0}`))
+	response := `{"expiresIn":60,"interval":0,"verificationUri":"link.tidal.com","userCode":"test-code"}`
+	client, err := auth.New(logger, t.TempDir(), loginTransport(response))
 	require.NoError(t, err)
 
 	link, result, err := client.InitiateLoginFlow(t.Context(), logger)

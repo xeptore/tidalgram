@@ -315,7 +315,7 @@ func (d *Downloader) artistCreditsTracksPage(
 	}
 
 	artistCreditsURL := url.URL{ //nolint:exhaustruct_v5
-		Scheme: "https",
+		Scheme: httpsScheme,
 		Host:   "api.tidal.com",
 		Path:   urlPath,
 	}

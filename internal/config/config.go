@@ -16,8 +16,6 @@ import (
 	"github.com/joho/godotenv"
 	"github.com/rs/zerolog"
 	"gopkg.in/yaml.v3"
-
-	"github.com/xeptore/tidalgram/internal/redact"
 )
 
 type Config struct {
@@ -75,7 +73,6 @@ func (b *Bot) ToDict() *zerolog.Event {
 		Int64("papa_id", b.PapaID).
 		Int64("mama_id", b.MamaID).
 		Str("api_url", b.APIURL).
-		Str("token", redact.String(b.Token)).
 		Str("creds_dir", b.CredsDir).
 		Str("downloads_dir", b.DownloadsDir).
 		Dict("proxy", b.Proxy.ToDict())
@@ -110,9 +107,7 @@ func (bp *SOCKS5Proxy) ToDict() *zerolog.Event {
 	return zerolog.
 		Dict().
 		Str("host", bp.Host).
-		Int("port", bp.Port).
-		Str("username", redact.String(bp.Username)).
-		Str("password", redact.String(bp.Password))
+		Int("port", bp.Port)
 }
 
 func (bp *SOCKS5Proxy) URL() *url.URL {
@@ -196,6 +191,17 @@ func (b *Bot) validate() error {
 func (b *Bot) validateAPI() error {
 	if b.Token == "" {
 		return errors.New("set BOT_TOKEN in the environment or .env file")
+	}
+
+	endpoint, err := url.Parse(b.APIURL)
+	if err != nil || endpoint.Hostname() == "" || endpoint.User != nil ||
+		endpoint.RawQuery != "" || endpoint.ForceQuery || endpoint.Fragment != "" {
+		return errors.New("invalid Telegram Bot API URL")
+	}
+	host := endpoint.Hostname()
+	if endpoint.Scheme != "https" &&
+		(endpoint.Scheme != "http" || (host != "localhost" && !net.ParseIP(host).IsLoopback())) {
+		return errors.New("Telegram Bot API URL must use HTTPS or loopback HTTP")
 	}
 
 	if err := b.Proxy.validate(); nil != err {
@@ -477,7 +483,6 @@ func (tg *Telegram) ToDict() *zerolog.Event {
 	return zerolog.
 		Dict().
 		Int("app_id", tg.AppID).
-		Str("app_hash", redact.String(tg.AppHash)).
 		Dict("storage", tg.Storage.ToDict()).
 		Dict("proxy", tg.Proxy.ToDict()).
 		Dict("upload", tg.Upload.ToDict())
@@ -552,9 +557,7 @@ func (tp *SessionProxy) ToDict() *zerolog.Event {
 	return zerolog.
 		Dict().
 		Str("host", tp.Host).
-		Int("port", tp.Port).
-		Str("username", redact.String(tp.Username)).
-		Str("password", redact.String(tp.Password))
+		Int("port", tp.Port)
 }
 
 func (tp *SessionProxy) setDefaults() {}

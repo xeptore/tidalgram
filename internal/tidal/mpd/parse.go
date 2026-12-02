@@ -4,7 +4,6 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
-	"math"
 	"strings"
 )
 
@@ -74,9 +73,10 @@ func (m *MPD) parts() (*Parts, error) {
 		return nil, fmt.Errorf("unexpected content type %q with mime type %q", contentType, mimeType)
 	}
 
+	const maxParts = 4096
 	partsCount := 1 // Include the initialization segment.
 	for _, segment := range m.Period.AdaptationSet.Representation.SegmentTemplate.SegmentTimeline.Segments {
-		if segment.Repeat < 0 || segment.Repeat >= math.MaxInt-partsCount {
+		if segment.Repeat < 0 || segment.Repeat >= maxParts-partsCount {
 			return nil, fmt.Errorf("unsupported segment repeat count: %d", segment.Repeat)
 		}
 		partsCount += segment.Repeat + 1

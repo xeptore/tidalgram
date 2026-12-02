@@ -21,6 +21,7 @@ import (
 )
 
 const (
+	httpsScheme                = "https"
 	openAPIBaseURL             = "https://openapi.tidal.com/v2"
 	trackAPIFormat             = "https://api.tidal.com/v1/tracks/%s"
 	trackCreditsAPIFormat      = openAPIBaseURL + "/tracks/%s/relationships/credits"

@@ -231,6 +231,17 @@ func TestIsTidalURL(t *testing.T) {
 			expected: false,
 		},
 
+		{
+			name:     "invalid escaped path separator",
+			url:      "https://tidal.com/track/123%2F456",
+			expected: false,
+		},
+		{
+			name:     "invalid dot segment",
+			url:      "https://tidal.com/track/%2e%2e",
+			expected: false,
+		},
+
 		// Edge cases with trailing slashes
 		{
 			name:     "valid album URL with trailing slash",
