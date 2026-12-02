@@ -858,75 +858,7 @@ func embedTrackAttributes(
 ) (err error) {
 	logger = logger.With().Str("track_file_path", trackFilePath).Dict("attrs", attrs.toDict()).Logger()
 
-	metaTags := []string{
-		"artist=" + types.JoinArtists(attrs.Artists),
-		"lead_performer=" + attrs.LeadArtist,
-		"title=" + attrs.Title,
-		"album=" + attrs.Album,
-		"album_artist=" + attrs.AlbumArtist,
-		"copyright=" + attrs.Copyright,
-		"isrc=" + attrs.ISRC,
-		"track=" + strconv.Itoa(attrs.TrackNumber),
-		"tracktotal=" + strconv.Itoa(attrs.TotalTracks),
-		"disc=" + strconv.Itoa(attrs.VolumeNumber),
-		"disctotal=" + strconv.Itoa(attrs.TotalVolumes),
-		"date=" + attrs.ReleaseDate.Format(time.DateOnly),
-		"year=" + strconv.Itoa(attrs.ReleaseDate.Year()),
-		"lyrics=" + lo.Ternary(len(attrs.Lyrics) == 0, "", attrs.Lyrics),
-	}
-
-	if len(attrs.Credits.Composers) > 0 {
-		metaTags = append(metaTags, "composer="+types.JoinNames(attrs.Credits.Composers))
-	}
-	if len(attrs.Credits.Lyricists) > 0 {
-		metaTags = append(metaTags, "lyricist="+types.JoinNames(attrs.Credits.Lyricists))
-	}
-	if len(attrs.Credits.Producers) > 0 {
-		metaTags = append(metaTags, "producer="+types.JoinNames(attrs.Credits.Producers))
-	}
-	if len(attrs.Credits.AdditionalProducers) > 0 {
-		metaTags = append(
-			metaTags,
-			"coproducer="+types.JoinNames(attrs.Credits.AdditionalProducers),
-		)
-	}
-	if len(attrs.Credits.Engineers) > 0 {
-		metaTags = append(metaTags, "engineer="+types.JoinNames(attrs.Credits.Engineers))
-	}
-	if len(attrs.Credits.Arrangers) > 0 {
-		metaTags = append(metaTags, "arranger="+types.JoinNames(attrs.Credits.Arrangers))
-	}
-	if len(attrs.Credits.Publishers) > 0 {
-		metaTags = append(metaTags, "publisher="+types.JoinNames(attrs.Credits.Publishers))
-	}
-
-	if nil != attrs.Version {
-		metaTags = append(metaTags, "version="+*attrs.Version)
-	}
-
-	metaArgs := make([]string, 0, len(metaTags)*2)
-	for _, tag := range metaTags {
-		metaArgs = append(metaArgs, "-metadata", tag)
-	}
-
-	if err := ctx.Err(); nil != err {
-		return fmt.Errorf("start ffmpeg: %w", err)
-	}
-
-	outputDir, err := os.MkdirTemp(filepath.Dir(trackFilePath), ".tidal-tag-*")
-	if nil != err {
-		return fmt.Errorf("create ffmpeg output directory: %w", err)
-	}
-	defer func() {
-		if removeErr := os.RemoveAll(outputDir); nil != removeErr {
-			err = errors.Join(err, fmt.Errorf("remove ffmpeg output directory: %w", removeErr))
-		}
-	}()
-	trackFilenameExt := filepath.Join(outputDir, "track."+attrs.Ext)
-
-	args := make([]string, 0, 18+len(metaArgs)+1)
-	args = append(
-		args,
+	inputArgs := [...]string{
 		"-nostdin", "-v", "error",
 		"-protocol_whitelist", "file",
 		"-format_whitelist", "mov,flac",
@@ -944,8 +876,76 @@ func embedTrackAttributes(
 		"copy",
 		"-disposition:v",
 		"attached_pic",
-	)
-	args = append(args, metaArgs...)
+	}
+	requiredTags := [...]string{
+		"artist=" + types.JoinArtists(attrs.Artists),
+		"lead_performer=" + attrs.LeadArtist,
+		"title=" + attrs.Title,
+		"album=" + attrs.Album,
+		"album_artist=" + attrs.AlbumArtist,
+		"copyright=" + attrs.Copyright,
+		"isrc=" + attrs.ISRC,
+		"track=" + strconv.Itoa(attrs.TrackNumber),
+		"tracktotal=" + strconv.Itoa(attrs.TotalTracks),
+		"disc=" + strconv.Itoa(attrs.VolumeNumber),
+		"disctotal=" + strconv.Itoa(attrs.TotalVolumes),
+		"date=" + attrs.ReleaseDate.Format(time.DateOnly),
+		"year=" + strconv.Itoa(attrs.ReleaseDate.Year()),
+		"lyrics=" + lo.Ternary(len(attrs.Lyrics) == 0, "", attrs.Lyrics),
+	}
+
+	const optionalTags = 8
+	args := make([]string, 0, len(inputArgs)+2*(len(requiredTags)+optionalTags)+1)
+	args = append(args, inputArgs[:]...)
+	for _, tag := range requiredTags {
+		args = append(args, "-metadata", tag)
+	}
+
+	if len(attrs.Credits.Composers) > 0 {
+		args = append(args, "-metadata", "composer="+types.JoinNames(attrs.Credits.Composers))
+	}
+	if len(attrs.Credits.Lyricists) > 0 {
+		args = append(args, "-metadata", "lyricist="+types.JoinNames(attrs.Credits.Lyricists))
+	}
+	if len(attrs.Credits.Producers) > 0 {
+		args = append(args, "-metadata", "producer="+types.JoinNames(attrs.Credits.Producers))
+	}
+	if len(attrs.Credits.AdditionalProducers) > 0 {
+		args = append(
+			args,
+			"-metadata",
+			"coproducer="+types.JoinNames(attrs.Credits.AdditionalProducers),
+		)
+	}
+	if len(attrs.Credits.Engineers) > 0 {
+		args = append(args, "-metadata", "engineer="+types.JoinNames(attrs.Credits.Engineers))
+	}
+	if len(attrs.Credits.Arrangers) > 0 {
+		args = append(args, "-metadata", "arranger="+types.JoinNames(attrs.Credits.Arrangers))
+	}
+	if len(attrs.Credits.Publishers) > 0 {
+		args = append(args, "-metadata", "publisher="+types.JoinNames(attrs.Credits.Publishers))
+	}
+
+	if nil != attrs.Version {
+		args = append(args, "-metadata", "version="+*attrs.Version)
+	}
+
+	if err := ctx.Err(); nil != err {
+		return fmt.Errorf("start ffmpeg: %w", err)
+	}
+
+	outputDir, err := os.MkdirTemp(filepath.Dir(trackFilePath), ".tidal-tag-*")
+	if nil != err {
+		return fmt.Errorf("create ffmpeg output directory: %w", err)
+	}
+	defer func() {
+		if removeErr := os.RemoveAll(outputDir); nil != removeErr {
+			err = errors.Join(err, fmt.Errorf("remove ffmpeg output directory: %w", removeErr))
+		}
+	}()
+	trackFilenameExt := filepath.Join(outputDir, "track."+attrs.Ext)
+
 	args = append(args, trackFilenameExt)
 
 	cmd := exec.CommandContext(ctx, "ffmpeg", args...)

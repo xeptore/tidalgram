@@ -213,7 +213,11 @@ func (d *Downloader) fetchArtistCreditsTracks(
 			return nil, fmt.Errorf("get artist credits tracks page: %w", err)
 		}
 
-		tracks = append(tracks, pageTracks...)
+		if len(tracks) == 0 {
+			tracks = pageTracks
+		} else {
+			tracks = append(tracks, pageTracks...)
+		}
 
 		if rem == 0 {
 			break
@@ -364,6 +368,10 @@ func (d *Downloader) artistCreditsTracksPage(
 	for _, v := range respBody.Items {
 		if v.Type != pageItemTypeTrack || !v.Item.StreamReady {
 			continue
+		}
+
+		if ts == nil {
+			ts = make([]ListTrackMeta, 0, thisPageItemsCount)
 		}
 
 		artists := make([]types.TrackArtist, len(v.Item.Artists))

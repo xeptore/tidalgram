@@ -81,7 +81,9 @@ func (d *Downloader) album(ctx context.Context, logger zerolog.Logger, id string
 		}
 	}
 
+	var trackCount int
 	for _, volTracks := range volumes {
+		trackCount += len(volTracks)
 		for _, track := range volTracks {
 			d.cache.TrackCredits.Set(track.ID, &track.Credits, cache.DefaultTrackCreditsTTL)
 		}
@@ -94,7 +96,7 @@ func (d *Downloader) album(ctx context.Context, logger zerolog.Logger, id string
 
 	wg.SetLimit(max(1, d.conf.Concurrency.AlbumTracks))
 
-	seen := make(map[string]struct{})
+	seen := make(map[string]struct{}, trackCount)
 schedule:
 	for volIdx, tracks := range volumes {
 		volNum := volIdx + 1

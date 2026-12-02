@@ -11,13 +11,11 @@ import (
 	"github.com/PaulSonOfLars/gotgbot/v2/ext"
 	"github.com/PaulSonOfLars/gotgbot/v2/ext/handlers"
 	"github.com/rs/zerolog"
-	"github.com/samber/lo"
 	"golang.org/x/sync/semaphore"
 
 	"github.com/xeptore/tidalgram/internal/config"
 	"github.com/xeptore/tidalgram/internal/telegram"
 	"github.com/xeptore/tidalgram/internal/tidal"
-	"github.com/xeptore/tidalgram/internal/tidal/types"
 )
 
 const tidalLoginCommand = "tidal_login"
@@ -100,16 +98,16 @@ func NewTidalURLHandler(
 			return nil
 		}
 
-		msg := strings.Join(
-			append(
-				[]string{"🚧 Downloading links:"},
-				lo.Map(links, func(link types.Link, _ int) string {
-					return link.Kind.String() + ": `" + link.ID + "`"
-				})...,
-			),
-			"\n",
-		)
-		if err := send(jobCtx, msg); err != nil {
+		var notice strings.Builder
+		notice.WriteString("🚧 Downloading links:")
+		for _, link := range links {
+			notice.WriteByte('\n')
+			notice.WriteString(link.Kind.String())
+			notice.WriteString(": `")
+			notice.WriteString(link.ID)
+			notice.WriteByte('`')
+		}
+		if err := send(jobCtx, notice.String()); err != nil {
 			return err
 		}
 
