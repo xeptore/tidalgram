@@ -302,23 +302,16 @@ func NewTidalLoginCommandHandler(ctx context.Context, logger zerolog.Logger, td 
 	sem := semaphore.NewWeighted(1)
 
 	return func(b *gotgbot.Bot, u *ext.Context) error {
+		if u.EffectiveMessage.Chat.Type != "private" || u.EffectiveMessage.Chat.Id != u.EffectiveSender.Id() {
+			return ext.EndGroups
+		}
+
 		logger := logger.
 			With().
 			Int64("chat_id", u.EffectiveMessage.Chat.Id).
 			Int64("message_id", u.EffectiveMessage.MessageId).
 			Int64("sender_id", u.EffectiveSender.Id()).
 			Logger()
-		started := time.Now()
-		logger.Trace().Msg("TIDAL login command received")
-		defer func() {
-			logger.Trace().Dur("elapsed", time.Since(started)).Msg("TIDAL login command exited")
-		}()
-
-		if u.EffectiveMessage.Chat.Type != "private" || u.EffectiveMessage.Chat.Id != u.EffectiveSender.Id() {
-			logger.Trace().Str("chat_type", u.EffectiveMessage.Chat.Type).Msg("TIDAL login requires a private chat")
-
-			return ext.EndGroups
-		}
 
 		sendOpt := &gotgbot.SendMessageOpts{ //nolint:exhaustruct_v5
 			LinkPreviewOptions: &gotgbot.LinkPreviewOptions{IsDisabled: true}, //nolint:exhaustruct_v5
@@ -329,38 +322,25 @@ func NewTidalLoginCommandHandler(ctx context.Context, logger zerolog.Logger, td 
 		chatID := u.EffectiveMessage.Chat.Id
 
 		send := func(ctx context.Context, msg string) error {
-			replyStarted := time.Now()
-			logger.Trace().Msg("Sending TIDAL login reply to Telegram")
 			if _, err := b.SendMessageWithContext(ctx, chatID, msg, sendOpt); nil != err {
-				logger.Trace().
-					Dur("elapsed", time.Since(replyStarted)).
-					Msg("Telegram rejected or failed to deliver TIDAL login reply")
-
 				return fmt.Errorf("send message: %w", err)
 			}
-
-			logger.Trace().Dur("elapsed", time.Since(replyStarted)).Msg("Telegram accepted TIDAL login reply")
 
 			return nil
 		}
 
 		if !sem.TryAcquire(1) {
-			logger.Trace().Msg("Another TIDAL login is already running")
 			msg := "🈵 Another login flow is in progress. Try again later."
-
 			return send(ctx, msg)
 		}
 		defer sem.Release(1)
 
 		loginCtx, cancelLogin := context.WithCancel(ctx)
 		defer cancelLogin()
-		logger.Trace().Msg("Starting TIDAL device authorization")
 		link, wait, err := td.TryInitiateLoginFlow(loginCtx, logger)
 		if nil != err {
 			if errors.Is(err, context.DeadlineExceeded) {
-				logger.Warn().Dur("elapsed", time.Since(started)).Msg("TIDAL device authorization timed out")
 				msg := "⏳ Tidal login request timed out. You might need to increase the timeout."
-
 				return send(ctx, msg)
 			}
 
@@ -375,7 +355,6 @@ func NewTidalLoginCommandHandler(ctx context.Context, logger zerolog.Logger, td 
 		}
 
 		defer func() {
-			logger.Trace().Msg("Stopping TIDAL login polling")
 			cancelLogin()
 			for err := range wait {
 				if nil != err && !errors.Is(err, context.Canceled) {
@@ -398,12 +377,9 @@ func NewTidalLoginCommandHandler(ctx context.Context, logger zerolog.Logger, td 
 			return err
 		}
 
-		logger.Trace().Msg("Waiting for TIDAL device authorization to complete")
 		if err := <-wait; nil != err {
 			if errors.Is(err, tidal.ErrLoginLinkExpired) {
-				logger.Trace().Msg("TIDAL device authorization expired")
 				msg := "⏳ Login link expired. You might need to start the login flow again."
-
 				return send(ctx, msg)
 			}
 
@@ -417,7 +393,6 @@ func NewTidalLoginCommandHandler(ctx context.Context, logger zerolog.Logger, td 
 			return send(ctx, "❌ Login wait failed due to unexpected error. See logs for details.")
 		}
 
-		logger.Trace().Msg("TIDAL device authorization completed")
 		msg = "✅ Login successful. You can now use the bot to download Tidal links."
 
 		return send(ctx, msg)

@@ -384,20 +384,12 @@ func (b *Bot) RegisterHandlers(
 			SetAllowEdited(false),
 	)
 
-	loginGuard := NewPapaOrMamaOnlyGuard(conf.PapaID, conf.MamaID)
 	b.dispatcher.AddHandler(
 		handlers.
 			NewCommand(
 				tidalLoginCommand,
 				NewChainHandler(
-					func(bot *gotgbot.Bot, update *ext.Context) error {
-						err := loginGuard(bot, update)
-						if err != nil {
-							logger.Trace().Msg("TIDAL login command rejected by sender guard")
-						}
-
-						return err
-					},
+					NewPapaOrMamaOnlyGuard(conf.PapaID, conf.MamaID),
 					NewTidalLoginCommandHandler(ctx, logger, td),
 				),
 			).
