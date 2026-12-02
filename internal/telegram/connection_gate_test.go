@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"testing/synctest"
 
 	"github.com/gotd/td/proto/codec"
 	"github.com/stretchr/testify/assert"
@@ -30,7 +31,7 @@ func TestConnectionGateWaitHonorsContext(t *testing.T) {
 
 	gate := telegram.NewConnectionGate()
 	gate.Block()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	require.ErrorIs(t, gate.Wait(ctx), context.Canceled)
@@ -60,12 +61,14 @@ func TestIsTransportFlood(t *testing.T) {
 func TestConnectionGateSpacesDialAttempts(t *testing.T) {
 	t.Parallel()
 
-	gate := telegram.NewConnectionGate()
-	require.NoError(t, gate.Wait(context.Background()))
+	synctest.Test(t, func(t *testing.T) {
+		gate := telegram.NewConnectionGate()
+		require.NoError(t, gate.Wait(t.Context()))
 
-	ctx, cancel := context.WithTimeout(context.Background(), telegram.DialInterval/10)
-	defer cancel()
-	err := gate.Wait(ctx)
+		ctx, cancel := context.WithTimeout(t.Context(), telegram.DialInterval/10)
+		defer cancel()
+		err := gate.Wait(ctx)
 
-	require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+	})
 }

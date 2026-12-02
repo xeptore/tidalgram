@@ -180,11 +180,11 @@ func (d *Downloader) fetchStream(
 const trackManifestDataURIPrefix = "data:application/dash+xml;base64,"
 
 func decodeTrackManifestURI(uri string) (io.Reader, error) {
-	if !strings.HasPrefix(uri, trackManifestDataURIPrefix) {
+	b64, ok := strings.CutPrefix(uri, trackManifestDataURIPrefix)
+	if !ok {
 		return nil, errors.New("unexpected track manifest URI scheme")
 	}
 
-	b64 := strings.TrimPrefix(uri, trackManifestDataURIPrefix)
 	if len(b64) == 0 {
 		return nil, errors.New("empty track manifest data uri payload")
 	}
@@ -195,20 +195,17 @@ func decodeTrackManifestURI(uri string) (io.Reader, error) {
 func trackManifestQuality(formats []string, info *mpd.StreamInfo) string {
 	var sampleRate *int
 	if info.SampleRate > 0 {
-		sr := info.SampleRate
-		sampleRate = &sr
+		sampleRate = new(info.SampleRate)
 	}
 
 	var bitDepth *int
 	for _, format := range formats {
 		switch format {
 		case "FLAC_HIRES":
-			bd := 24
-			bitDepth = &bd
+			bitDepth = new(24)
 		case "FLAC":
 			if nil == bitDepth {
-				bd := 16
-				bitDepth = &bd
+				bitDepth = new(16)
 			}
 		}
 	}

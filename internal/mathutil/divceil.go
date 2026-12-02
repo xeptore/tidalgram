@@ -1,10 +1,10 @@
 package mathutil
 
-import (
-	"golang.org/x/exp/constraints"
-)
+type signedInteger interface {
+	~int | ~int8 | ~int16 | ~int32 | ~int64
+}
 
-func DivCeil[T constraints.Signed](a, b T) T {
+func DivCeil[T signedInteger](a, b T) T {
 	if b == 0 {
 		panic("division by zero")
 	}

@@ -23,7 +23,7 @@ type AuthFileContent struct {
 }
 
 func (f AuthFile) Read() (c *AuthFileContent, err error) {
-	file, err := os.OpenFile(f.path(), os.O_RDONLY, 0o0600)
+	file, err := os.Open(f.path())
 	if nil != err {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, os.ErrNotExist

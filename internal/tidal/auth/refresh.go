@@ -1,7 +1,6 @@
 package auth
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json/v2"
@@ -9,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -55,7 +55,7 @@ func (a *Auth) refreshToken(ctx context.Context, logger zerolog.Logger) (creds *
 		ctx,
 		http.MethodPost,
 		reqURL,
-		bytes.NewBufferString(reqParamsStr),
+		strings.NewReader(reqParamsStr),
 	)
 	if nil != err {
 		return nil, fmt.Errorf("create refresh token request: %w", err)

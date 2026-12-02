@@ -252,7 +252,7 @@ func (p InfoFile[T]) Read() (*T, error) {
 func readInfoFile[T any](file InfoFile[T]) (t *T, err error) {
 	filePath := file.Path
 
-	f, err := os.OpenFile(filePath, os.O_RDONLY, 0o0600)
+	f, err := os.Open(filePath)
 	if nil != err {
 		return nil, fmt.Errorf("open info file for read: %w", err)
 	}

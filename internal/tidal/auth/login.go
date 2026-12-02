@@ -1,7 +1,6 @@
 package auth
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json/v2"
@@ -10,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -115,7 +115,7 @@ func (a *Auth) issueAuthorizationRequest(
 		ctx,
 		http.MethodPost,
 		reqURL,
-		bytes.NewBufferString(reqParamsStr),
+		strings.NewReader(reqParamsStr),
 	)
 	if nil != err {
 		return nil, fmt.Errorf("create device authorization request %s: %w", reqURL, err)
@@ -201,7 +201,7 @@ func (a *Auth) poll(ctx context.Context, logger zerolog.Logger, r *authorization
 		ctx,
 		http.MethodPost,
 		reqURL,
-		bytes.NewBufferString(reqParamsStr),
+		strings.NewReader(reqParamsStr),
 	)
 	if nil != err {
 		return nil, fmt.Errorf("create token request %s: %w", reqURL, err)

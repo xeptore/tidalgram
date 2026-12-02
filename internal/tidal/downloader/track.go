@@ -891,7 +891,7 @@ func embedTrackAttributes(
 		"disctotal=" + strconv.Itoa(attrs.TotalVolumes),
 		"date=" + attrs.ReleaseDate.Format(time.DateOnly),
 		"year=" + strconv.Itoa(attrs.ReleaseDate.Year()),
-		"lyrics=" + lo.Ternary(len(attrs.Lyrics) == 0, "", attrs.Lyrics),
+		"lyrics=" + attrs.Lyrics,
 	}
 
 	const optionalTags = 8

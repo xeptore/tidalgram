@@ -126,7 +126,7 @@ func (d *dashStream) saveTo(
 }
 
 func writeChunkToTrackFile(ctx context.Context, f *os.File, chunkFileName string) (err error) {
-	fp, err := os.OpenFile(chunkFileName, os.O_RDONLY, 0o0600)
+	fp, err := os.Open(chunkFileName)
 	if nil != err {
 		return fmt.Errorf("open track chunk file: %w", err)
 	}
