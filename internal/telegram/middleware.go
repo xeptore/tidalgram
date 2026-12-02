@@ -18,7 +18,7 @@ func newPoolMiddlewares(
 ) []telegram.Middleware {
 	return []telegram.Middleware{
 		newRecoveryMiddleware(ctx, logger, timeout),
-		newRetryMiddleware(logger, maxRPCRetries),
+		&retryMiddleware{logger: logger},
 		floodwait.NewSimpleWaiter(),
 		newRateLimitMiddleware(),
 	}

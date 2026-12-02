@@ -26,14 +26,16 @@ type Client struct {
 	DownloadsDirFs fs.DownloadsDir
 	dl             *downloader.Downloader
 	cache          *cache.Cache
+	transport      *http.Transport
 }
 
 func New(logger zerolog.Logger, credsDir, dlDir string, conf config.Tidal) (*Client, error) {
-	transport := http.DefaultTransport
+	proxy := http.ProxyFromEnvironment
 	if proxyURL := conf.Proxy.URL(); proxyURL != nil {
-		transport = httputil.NewTransport(http.ProxyURL(proxyURL))
+		proxy = http.ProxyURL(proxyURL)
 	}
 
+	transport := httputil.NewTransport(proxy)
 	a, err := auth.New(logger, credsDir, transport)
 	if nil != err {
 		return nil, fmt.Errorf("create auth: %w", err)
@@ -55,14 +57,18 @@ func New(logger zerolog.Logger, credsDir, dlDir string, conf config.Tidal) (*Cli
 		auth:           a,
 		dl:             dl,
 		cache:          c,
+		transport:      transport,
 		DownloadsDirFs: dlDirFs,
 	}, nil
 }
 
-// Close stops the cache workers after client operations have finished.
+// Close releases the cache and idle HTTP connections after client operations finish.
 func (c *Client) Close() {
 	if c.cache != nil {
 		c.cache.Close()
+	}
+	if c.transport != nil {
+		c.transport.CloseIdleConnections()
 	}
 }
 

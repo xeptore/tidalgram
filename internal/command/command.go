@@ -132,7 +132,10 @@ func withConfig(
 			return fmt.Errorf("load config: %w", err)
 		}
 
-		logger := log.FromConfigWithWriter(cmd.Root().ErrWriter, conf.Log)
+		logger, err := log.FromConfigWithWriter(cmd.Root().ErrWriter, conf.Log)
+		if err != nil {
+			return fmt.Errorf("configure logging: %w", err)
+		}
 		logger.Debug().Dict("config", conf.ToDict()).Msg("Config loaded")
 
 		return action(

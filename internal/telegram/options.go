@@ -23,7 +23,10 @@ func newClientOptions(
 	storage *Storage,
 	conf config.Telegram,
 ) (*telegram.Options, error) {
-	const maxReconnects = 1_000
+	const (
+		maxReconnects = 1_000
+		dialTimeout   = 30 * time.Second
+	)
 
 	gate := NewConnectionGate()
 	dial := new(net.Dialer).DialContext
@@ -56,6 +59,9 @@ func newClientOptions(
 			if err := gate.Wait(ctx); nil != err {
 				return nil, err
 			}
+
+			ctx, cancel := context.WithTimeout(ctx, dialTimeout)
+			defer cancel()
 
 			return dial(ctx, network, addr)
 		},
