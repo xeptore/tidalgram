@@ -395,6 +395,7 @@ func (b *Bot) RegisterHandlers(
 						if err != nil {
 							logger.Trace().Msg("TIDAL login command rejected by sender guard")
 						}
+
 						return err
 					},
 					NewTidalLoginCommandHandler(ctx, logger, td),

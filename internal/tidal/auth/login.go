@@ -68,6 +68,7 @@ func (a *Auth) InitiateLoginFlow(ctx context.Context, logger zerolog.Logger) (*L
 							Bool("timed_out", errors.Is(err, context.DeadlineExceeded)).
 							Dur("elapsed", time.Since(started)).
 							Msg("TIDAL device authorization poll will retry")
+
 						continue
 					}
 

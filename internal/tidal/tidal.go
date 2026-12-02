@@ -98,6 +98,7 @@ func (c *Client) TryDownloadLink(ctx context.Context, logger zerolog.Logger, lin
 
 				if errors.Is(err, context.DeadlineExceeded) {
 					logger.Debug().Msg("TIDAL download attempt timed out")
+
 					return retry.RetryableError(context.DeadlineExceeded)
 				}
 
@@ -120,6 +121,7 @@ func (c *Client) TryDownloadLink(ctx context.Context, logger zerolog.Logger, lin
 					}
 
 					logger.Debug().Msg("TIDAL token refreshed")
+
 					return retry.RetryableError(ErrTokenRefreshed)
 				}
 
