@@ -19,11 +19,13 @@ type recoveryMiddleware struct {
 	newBackoff func() backoff.BackOff
 }
 
+var _ telegram.Middleware = (*recoveryMiddleware)(nil)
+
 func newRecoveryMiddleware(
 	ctx context.Context,
 	logger zerolog.Logger,
 	timeout time.Duration,
-) telegram.Middleware {
+) *recoveryMiddleware {
 	return &recoveryMiddleware{
 		stop:   ctx.Done(),
 		logger: logger,

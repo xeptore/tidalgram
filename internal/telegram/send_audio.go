@@ -17,14 +17,6 @@ import (
 	"github.com/xeptore/tidalgram/internal/tidal/types"
 )
 
-func (u *Uploader) IsFileReferenceError(err error) bool {
-	return IsFileReferenceError(err)
-}
-
-func (u *Uploader) IsMessageNotAccessible(err error) bool {
-	return IsMessageNotAccessible(err)
-}
-
 func (u *Uploader) SendUploadedDocument(
 	ctx context.Context,
 	logger zerolog.Logger,
@@ -42,7 +34,7 @@ func (u *Uploader) SendUploadedDocument(
 
 	_, err := message.
 		NewSender(u.client).
-		To(peer).
+		To(peer.InputPeerClass).
 		Clear().
 		Background().
 		Silent().
@@ -143,7 +135,7 @@ func (u *Uploader) UploadAndSend(
 
 	updates, err := message.
 		NewSender(u.client).
-		To(peer).
+		To(peer.InputPeerClass).
 		Clear().
 		Background().
 		Silent().

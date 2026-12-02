@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/rs/zerolog"
-
 	"github.com/xeptore/tidalgram/internal/tidal/fs"
 	"github.com/xeptore/tidalgram/internal/tidal/types"
 )
@@ -15,15 +13,7 @@ import (
 // downloadsTrackProvider reads the track info file and audio produced by the downloader.
 // Download stays a separate earlier step; this is the metadata and audio source at send time.
 type downloadsTrackProvider struct {
-	dir    fs.DownloadsDir
-	logger zerolog.Logger
-}
-
-func newDownloadsTrackProvider(logger zerolog.Logger, dir fs.DownloadsDir) downloadsTrackProvider {
-	return downloadsTrackProvider{
-		dir:    dir,
-		logger: logger,
-	}
+	dir fs.DownloadsDir
 }
 
 func (p downloadsTrackProvider) TrackMeta(ctx context.Context, trackID string) (types.StoredTrack, error) {

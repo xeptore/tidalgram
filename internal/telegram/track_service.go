@@ -22,6 +22,10 @@ type TrackMetaCache interface {
 // track. A write failure is not fatal after a successful send.
 type UploadedDocumentCache interface {
 	LookupUploadedDocument(trackID string, digest string) (UploadedDocument, bool, error)
+	uploadedDocumentWriter
+}
+
+type uploadedDocumentWriter interface {
 	PutUploadedDocument(trackID string, digest string, doc UploadedDocument) error
 }
 
@@ -61,13 +65,7 @@ type TrackSender interface {
 		peer InputPeer,
 		track TrackUpload,
 	) (UploadedDocument, error)
-	RefreshUploadedDocument(
-		ctx context.Context,
-		logger zerolog.Logger,
-		uploaded UploadedDocument,
-	) (UploadedDocument, error)
-	IsFileReferenceError(err error) bool
-	IsMessageNotAccessible(err error) bool
+	documentRefresher
 }
 
 // TrackService sends a downloaded track to Telegram, reusing a previous
@@ -168,7 +166,7 @@ func (s *TrackService) SendTrack(ctx context.Context, peer InputPeer, trackID st
 	if nil == err {
 		return nil
 	}
-	if !s.sender.IsFileReferenceError(err) {
+	if !IsFileReferenceError(err) {
 		return fmt.Errorf("send cached telegram document: %w", err)
 	}
 
@@ -240,20 +238,19 @@ type documentRefresher interface {
 		logger zerolog.Logger,
 		document UploadedDocument,
 	) (UploadedDocument, error)
-	IsMessageNotAccessible(err error) bool
 }
 
 func recoverUploadedDocument(
 	ctx context.Context,
 	logger zerolog.Logger,
 	sender documentRefresher,
-	docs UploadedDocumentCache,
+	docs uploadedDocumentWriter,
 	trackID, digest string,
 	uploaded UploadedDocument,
 ) (*UploadedDocument, error) {
 	refreshed, err := sender.RefreshUploadedDocument(ctx, logger, uploaded)
 	if err != nil {
-		if sender.IsMessageNotAccessible(err) {
+		if IsMessageNotAccessible(err) {
 			return nil, nil
 		}
 
@@ -273,7 +270,7 @@ func recoverUploadedDocument(
 
 func rememberUploadedDocument(
 	logger zerolog.Logger,
-	docs UploadedDocumentCache,
+	docs uploadedDocumentWriter,
 	trackID string,
 	digest string,
 	doc UploadedDocument,

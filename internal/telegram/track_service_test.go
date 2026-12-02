@@ -847,14 +847,6 @@ func (s *memSender) RefreshUploadedDocument(
 	return s.refreshed, nil
 }
 
-func (s *memSender) IsFileReferenceError(err error) bool {
-	return telegram.IsFileReferenceError(err)
-}
-
-func (s *memSender) IsMessageNotAccessible(err error) bool {
-	return telegram.IsMessageNotAccessible(err)
-}
-
 func sampleDocument(id int64, ref []byte) telegram.UploadedDocument {
 	return telegram.UploadedDocument{
 		ID:            id,

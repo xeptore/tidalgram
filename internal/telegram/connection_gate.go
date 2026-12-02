@@ -15,25 +15,21 @@ const (
 	TransportFloodCooldown = 30 * time.Second
 )
 
-// connectionGate spaces out MTProto connection attempts and temporarily stops
-// them after Telegram rejects a connection with transport error 429.
-type connectionGate struct {
+// ConnectionGate spaces out MTProto connection attempts and temporarily stops
+// them after Telegram rejects a connection with transport error 429. Its zero
+// value is ready to use.
+type ConnectionGate struct {
 	mu           sync.Mutex
 	nextDial     time.Time
 	blockedUntil time.Time
 	changed      chan struct{}
 }
 
-func NewConnectionGate() *connectionGate {
-	return &connectionGate{
-		changed:      make(chan struct{}),
-		mu:           sync.Mutex{},
-		nextDial:     time.Time{},
-		blockedUntil: time.Time{},
-	}
+func NewConnectionGate() *ConnectionGate {
+	return new(ConnectionGate)
 }
 
-func (g *connectionGate) Wait(ctx context.Context) error {
+func (g *ConnectionGate) Wait(ctx context.Context) error {
 	for {
 		g.mu.Lock()
 		if err := ctx.Err(); nil != err {
@@ -51,6 +47,9 @@ func (g *connectionGate) Wait(ctx context.Context) error {
 
 			return nil
 		}
+		if g.changed == nil {
+			g.changed = make(chan struct{})
+		}
 		changed := g.changed
 		g.mu.Unlock()
 
@@ -67,7 +66,7 @@ func (g *connectionGate) Wait(ctx context.Context) error {
 	}
 }
 
-func (g *connectionGate) Block() (until time.Time, started bool) {
+func (g *ConnectionGate) Block() (until time.Time, started bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
@@ -77,13 +76,15 @@ func (g *connectionGate) Block() (until time.Time, started bool) {
 	}
 
 	g.blockedUntil = now.Add(TransportFloodCooldown)
-	close(g.changed)
-	g.changed = make(chan struct{})
+	if g.changed != nil {
+		close(g.changed)
+		g.changed = nil
+	}
 
 	return g.blockedUntil, true
 }
 
-func (g *connectionGate) IsBlocked() bool {
+func (g *ConnectionGate) IsBlocked() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 

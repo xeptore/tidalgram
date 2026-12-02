@@ -16,9 +16,9 @@ const pageItemTypeTrack = "track"
 type trackPage struct {
 	Total int `json:"totalNumberOfItems"`
 	Items []struct {
-		Type    string         `json:"type"`
-		Cut     any            `json:"any"`
-		Credits jsontext.Value `json:"credits"`
+		Type    string          `json:"type"`
+		Cut     *jsontext.Value `json:"any"`
+		Credits jsontext.Value  `json:"credits"`
 		Item    struct {
 			ID           int    `json:"id"`
 			StreamReady  bool   `json:"streamReady"`

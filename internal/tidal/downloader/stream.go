@@ -20,22 +20,12 @@ import (
 	"github.com/xeptore/tidalgram/internal/tidal/types"
 )
 
-type Stream interface {
-	saveTo(
-		ctx context.Context,
-		logger zerolog.Logger,
-		transport http.RoundTripper,
-		accessToken string,
-		fileName string,
-	) error
-}
-
 func (d *Downloader) fetchStream(
 	ctx context.Context,
 	logger zerolog.Logger,
 	accessToken string,
 	id string,
-) (s Stream, ext string, quality string, err error) {
+) (s *dashStream, ext string, quality string, err error) {
 	trackURL := fmt.Sprintf(trackStreamAPIFormat, id)
 	reqURL, err := url.Parse(trackURL)
 	if nil != err {

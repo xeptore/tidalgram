@@ -56,23 +56,14 @@ func (t Track) UploadFilename() string {
 }
 
 type StoredTrack struct {
-	Track
+	Track `json:",inline"`
 
 	AlbumTitle  string    `json:"album_title"`
 	ReleaseDate time.Time `json:"release_date"`
 }
 
 type StoredAlbumTrack struct {
-	Track
-}
-
-func (t StoredAlbumTrack) UploadTitle() string {
-	title := t.Title
-	if nil != t.Version {
-		title += " (" + *t.Version + ")"
-	}
-
-	return title
+	Track `json:",inline"`
 }
 
 func (t StoredAlbumTrack) UploadFilename() string {

@@ -18,6 +18,8 @@ type retryMiddleware struct {
 	logger zerolog.Logger
 }
 
+var _ telegram.Middleware = (*retryMiddleware)(nil)
+
 func isRetryableRPCError(err error) bool {
 	return tgerr.Is(err,
 		"Timedout",

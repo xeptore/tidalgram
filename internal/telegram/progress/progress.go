@@ -8,22 +8,18 @@ import (
 	"github.com/gotd/td/telegram/uploader"
 )
 
-type Monitor interface {
-	Percent() int
-}
-
 type BatchMonitor struct {
-	tracks []BatchTrack
+	tracks []batchTrack
 }
 
 func NewBatchMonitor(size int) *BatchMonitor {
 	return &BatchMonitor{
-		tracks: make([]BatchTrack, size),
+		tracks: make([]batchTrack, size),
 	}
 }
 
 func (p *BatchMonitor) Set(i int, t *Track, c *Cover) {
-	p.tracks[i] = BatchTrack{
+	p.tracks[i] = batchTrack{
 		cover: c,
 		track: t,
 	}
@@ -50,45 +46,39 @@ func (p *BatchMonitor) Percent() int {
 	return percent(uploaded, total)
 }
 
-type BatchTrack struct {
+type batchTrack struct {
 	cover *Cover
 	track *Track
 }
 
 type AlbumMonitor struct {
-	tracks []AlbumTrack
+	tracks []*Track
 }
 
 func NewAlbumMonitor(size int) *AlbumMonitor {
 	return &AlbumMonitor{
-		tracks: make([]AlbumTrack, size),
+		tracks: make([]*Track, size),
 	}
 }
 
 func (p *AlbumMonitor) Set(i int, t *Track) {
-	p.tracks[i] = AlbumTrack{
-		track: t,
-	}
+	p.tracks[i] = t
 }
 
 func (p *AlbumMonitor) At(i int) *Track {
-	return p.tracks[i].track
+	return p.tracks[i]
 }
 
 func (p *AlbumMonitor) Percent() int {
 	var uploaded, total int64
-	for _, f := range p.tracks {
-		if f.track != nil {
-			total += f.track.Size
-			uploaded += f.track.uploaded.Load()
+	for _, track := range p.tracks {
+		if track != nil {
+			total += track.Size
+			uploaded += track.uploaded.Load()
 		}
 	}
 
 	return percent(uploaded, total)
-}
-
-type AlbumTrack struct {
-	track *Track
 }
 
 type TrackMonitor struct {
@@ -144,6 +134,11 @@ func percent(uploaded, total int64) int {
 
 	return int(math.Floor(float64(min(uploaded, total)) / float64(total) * 100))
 }
+
+var (
+	_ uploader.Progress = (*Cover)(nil)
+	_ uploader.Progress = (*Track)(nil)
+)
 
 type Cover struct {
 	Size     int64

@@ -111,7 +111,7 @@ func (u *Uploader) sendAlbumTracks(
 	ctx context.Context,
 	logger zerolog.Logger,
 	tracks []albumTrack,
-	monitor progress.Monitor,
+	monitor uploadMonitor,
 	loadSharedCover func(context.Context) (tg.InputFileClass, error),
 ) error {
 	if len(tracks) == 0 {
@@ -369,7 +369,7 @@ func (u *Uploader) sendAlbumSlots(ctx context.Context, slots []albumSlot) (tg.Up
 
 	updates, err := message.
 		NewSender(u.client).
-		To(u.peer).
+		To(u.peer.InputPeerClass).
 		Clear().
 		Background().
 		Silent().

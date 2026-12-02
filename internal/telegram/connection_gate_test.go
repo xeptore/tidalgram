@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/gotd/td/proto/codec"
 	"github.com/stretchr/testify/assert"
@@ -16,7 +17,7 @@ import (
 func TestConnectionGateCoalescesTransportFloods(t *testing.T) {
 	t.Parallel()
 
-	gate := telegram.NewConnectionGate()
+	var gate telegram.ConnectionGate
 	firstUntil, firstStarted := gate.Block()
 	secondUntil, secondStarted := gate.Block()
 
@@ -70,5 +71,25 @@ func TestConnectionGateSpacesDialAttempts(t *testing.T) {
 		err := gate.Wait(ctx)
 
 		require.ErrorIs(t, err, context.DeadlineExceeded)
+	})
+}
+
+func TestConnectionGateExtendsAnExistingWait(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var gate telegram.ConnectionGate
+		require.NoError(t, gate.Wait(t.Context()))
+
+		done := make(chan error, 1)
+		go func() {
+			done <- gate.Wait(t.Context())
+		}()
+		synctest.Wait()
+
+		until, started := gate.Block()
+		require.True(t, started)
+		require.NoError(t, <-done)
+		assert.False(t, time.Now().Before(until))
 	})
 }

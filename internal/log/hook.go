@@ -8,6 +8,8 @@ import (
 
 type stackHook struct{}
 
+var _ zerolog.Hook = (*stackHook)(nil)
+
 func (h *stackHook) Run(e *zerolog.Event, level zerolog.Level, message string) {
 	if level < zerolog.ErrorLevel {
 		return

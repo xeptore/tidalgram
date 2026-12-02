@@ -35,6 +35,10 @@ var (
 	ErrPeerNotFound = errors.New("telegram: peer not found")
 )
 
+type uploadMonitor interface {
+	Percent() int
+}
+
 type Uploader struct {
 	storage   *Storage
 	client    *tg.Client
@@ -48,7 +52,7 @@ type Uploader struct {
 }
 
 type InputPeer struct {
-	tg.InputPeerClass
+	InputPeerClass tg.InputPeerClass
 
 	isChannel bool
 }
@@ -202,7 +206,7 @@ func NewUploader(ctx context.Context, logger zerolog.Logger, conf config.Telegra
 
 	_, err = message.
 		NewSender(tgClient).
-		To(peer).
+		To(peer.InputPeerClass).
 		Clear().
 		Background().
 		Silent().
@@ -534,7 +538,7 @@ func (u *Uploader) sendTrackBatches(
 			tracks[i] = track
 		}
 
-		var monitor progress.Monitor
+		var monitor uploadMonitor
 		if loadCover != nil {
 			album := progress.NewAlbumMonitor(len(tracks))
 			for i, track := range tracks {
@@ -584,7 +588,7 @@ func (u *Uploader) uploadTrack(ctx context.Context, logger zerolog.Logger, dir f
 		logger,
 		u.metaCache,
 		u.docCache,
-		newDownloadsTrackProvider(logger, dir),
+		downloadsTrackProvider{dir: dir},
 		u,
 	)
 
@@ -593,7 +597,7 @@ func (u *Uploader) uploadTrack(ctx context.Context, logger zerolog.Logger, dir f
 
 func (u *Uploader) cancelTyping(ctx context.Context) {
 	req := &tg.MessagesSetTypingRequest{ //nolint:exhaustruct_v5
-		Peer:   u.peer,
+		Peer:   u.peer.InputPeerClass,
 		Action: &tg.SendMessageCancelAction{},
 	}
 	ok, err := u.client.MessagesSetTyping(ctx, req)
@@ -607,7 +611,7 @@ func (u *Uploader) cancelTyping(ctx context.Context) {
 	}
 }
 
-func (u *Uploader) sendTyping(ctx context.Context, logger zerolog.Logger, mon progress.Monitor) error {
+func (u *Uploader) sendTyping(ctx context.Context, logger zerolog.Logger, mon uploadMonitor) error {
 	percent := mon.Percent()
 	logger.Debug().Int("percent", percent).Msg("Sending typing action")
 
@@ -616,7 +620,7 @@ func (u *Uploader) sendTyping(ctx context.Context, logger zerolog.Logger, mon pr
 	}
 
 	req := &tg.MessagesSetTypingRequest{ //nolint:exhaustruct_v5
-		Peer: u.peer,
+		Peer: u.peer.InputPeerClass,
 		Action: &tg.SendMessageUploadDocumentAction{
 			Progress: percent,
 		},
@@ -632,7 +636,7 @@ func (u *Uploader) sendTyping(ctx context.Context, logger zerolog.Logger, mon pr
 	return nil
 }
 
-func (u *Uploader) startTyping(ctx context.Context, mon progress.Monitor, logger zerolog.Logger) func() {
+func (u *Uploader) startTyping(ctx context.Context, mon uploadMonitor, logger zerolog.Logger) func() {
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go u.keepTyping(
@@ -650,7 +654,7 @@ func (u *Uploader) startTyping(ctx context.Context, mon progress.Monitor, logger
 
 func (u *Uploader) keepTyping(
 	ctx context.Context,
-	mon progress.Monitor,
+	mon uploadMonitor,
 	wait chan<- struct{},
 	logger zerolog.Logger,
 ) {
