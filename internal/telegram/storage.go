@@ -29,7 +29,7 @@ func NewStorage(path string) (*Storage, error) {
 	}
 	db, err := bbolt.Open(path, 0o600, opts)
 	if nil != err {
-		return nil, fmt.Errorf("open database: %v", err)
+		return nil, fmt.Errorf("open database: %w", err)
 	}
 
 	if err := createBuckets(db); nil != err {
@@ -42,17 +42,17 @@ func NewStorage(path string) (*Storage, error) {
 func createBuckets(db *bbolt.DB) error {
 	err := db.Update(func(tx *bbolt.Tx) error {
 		if _, err := tx.CreateBucketIfNotExists(sessionBucketName); nil != err {
-			return fmt.Errorf("create session bucket: %v", err)
+			return fmt.Errorf("create session bucket: %w", err)
 		}
 
 		if _, err := tx.CreateBucketIfNotExists(uploadedAudioBucketName); nil != err {
-			return fmt.Errorf("create uploaded audio bucket: %v", err)
+			return fmt.Errorf("create uploaded audio bucket: %w", err)
 		}
 
 		return nil
 	})
 	if nil != err {
-		return fmt.Errorf("create buckets: %v", err)
+		return fmt.Errorf("create buckets: %w", err)
 	}
 
 	return nil
@@ -60,7 +60,7 @@ func createBuckets(db *bbolt.DB) error {
 
 func (s *Storage) Close() error {
 	if err := s.db.Close(); nil != err {
-		return fmt.Errorf("close database: %v", err)
+		return fmt.Errorf("close database: %w", err)
 	}
 
 	return nil
@@ -73,7 +73,7 @@ func (s *Storage) LoadSession(_ context.Context) ([]byte, error) {
 		return nil
 	})
 	if nil != err {
-		return nil, fmt.Errorf("load session: %v", err)
+		return nil, fmt.Errorf("load session: %w", err)
 	}
 
 	return session, nil
@@ -82,13 +82,13 @@ func (s *Storage) LoadSession(_ context.Context) ([]byte, error) {
 func (s *Storage) StoreSession(_ context.Context, session []byte) error {
 	err := s.db.Update(func(tx *bbolt.Tx) error {
 		if err := tx.Bucket(sessionBucketName).Put(sessionKeyName, session); nil != err {
-			return fmt.Errorf("store session: %v", err)
+			return fmt.Errorf("store session: %w", err)
 		}
 
 		return nil
 	})
 	if nil != err {
-		return fmt.Errorf("store session: %v", err)
+		return fmt.Errorf("store session: %w", err)
 	}
 
 	return nil
@@ -97,13 +97,13 @@ func (s *Storage) StoreSession(_ context.Context, session []byte) error {
 func (s *Storage) DeleteSession(_ context.Context) error {
 	err := s.db.Update(func(tx *bbolt.Tx) error {
 		if err := tx.Bucket(sessionBucketName).Delete(sessionKeyName); nil != err {
-			return fmt.Errorf("delete session: %v", err)
+			return fmt.Errorf("delete session: %w", err)
 		}
 
 		return nil
 	})
 	if nil != err {
-		return fmt.Errorf("delete session: %v", err)
+		return fmt.Errorf("delete session: %w", err)
 	}
 
 	return nil

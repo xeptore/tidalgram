@@ -88,7 +88,7 @@ func (p *InputPeer) ReadHistory(ctx context.Context, client *tg.Client) error {
 func NewUploader(ctx context.Context, logger zerolog.Logger, conf config.Telegram) (_ *Uploader, err error) {
 	storage, err := NewStorage(conf.Storage.Path)
 	if nil != err {
-		return nil, fmt.Errorf("create storage: %v", err)
+		return nil, fmt.Errorf("create storage: %w", err)
 	}
 
 	defer func() {
@@ -167,7 +167,7 @@ func NewUploader(ctx context.Context, logger zerolog.Logger, conf config.Telegra
 		ForEach(ctx, func(ctx context.Context, elem dialogs.Elem) error {
 			var dialogKey dialogs.DialogKey
 			if err := dialogKey.FromInputPeer(elem.Peer); nil != err {
-				return fmt.Errorf("get dialog key: %v", err)
+				return fmt.Errorf("get dialog key: %w", err)
 			}
 
 			var kind string

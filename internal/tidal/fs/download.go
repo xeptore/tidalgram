@@ -147,7 +147,7 @@ func fileExists(path string) (bool, error) {
 			return false, nil
 		}
 
-		return false, fmt.Errorf("stat file: %v", err)
+		return false, fmt.Errorf("stat file: %w", err)
 	}
 
 	return true, nil
@@ -156,7 +156,7 @@ func fileExists(path string) (bool, error) {
 func (c Cover) Write(b []byte) (err error) {
 	f, err := os.OpenFile(c.Path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC|os.O_SYNC, 0o600)
 	if nil != err {
-		return fmt.Errorf("open cover file for write: %v", err)
+		return fmt.Errorf("open cover file for write: %w", err)
 	}
 	defer func() {
 		if closeErr := f.Close(); nil != closeErr {
@@ -165,18 +165,18 @@ func (c Cover) Write(b []byte) (err error) {
 		if nil != err {
 			if removeErr := os.Remove(c.Path); nil != removeErr {
 				if !errors.Is(removeErr, os.ErrNotExist) {
-					err = errors.Join(err, fmt.Errorf("remove cover file: %v", removeErr))
+					err = errors.Join(err, fmt.Errorf("remove cover file: %w", removeErr))
 				}
 			}
 		}
 	}()
 
 	if _, err := f.Write(b); nil != err {
-		return fmt.Errorf("write cover file: %v", err)
+		return fmt.Errorf("write cover file: %w", err)
 	}
 
 	if err := f.Sync(); nil != err {
-		return fmt.Errorf("sync cover file: %v", err)
+		return fmt.Errorf("sync cover file: %w", err)
 	}
 
 	return nil
@@ -185,7 +185,7 @@ func (c Cover) Write(b []byte) (err error) {
 func (c Cover) Read() ([]byte, error) {
 	b, err := os.ReadFile(c.Path)
 	if nil != err {
-		return nil, fmt.Errorf("read cover file: %v", err)
+		return nil, fmt.Errorf("read cover file: %w", err)
 	}
 
 	return b, nil
@@ -254,17 +254,17 @@ func readInfoFile[T any](file InfoFile[T]) (t *T, err error) {
 
 	f, err := os.OpenFile(filePath, os.O_RDONLY, 0o0600)
 	if nil != err {
-		return nil, fmt.Errorf("open info file for read: %v", err)
+		return nil, fmt.Errorf("open info file for read: %w", err)
 	}
 	defer func() {
 		if closeErr := f.Close(); nil != closeErr {
-			err = errors.Join(err, fmt.Errorf("close info file: %v", closeErr))
+			err = errors.Join(err, fmt.Errorf("close info file: %w", closeErr))
 		}
 	}()
 
 	var out T
 	if err := json.UnmarshalRead(f, &out); nil != err {
-		return nil, fmt.Errorf("decode info file contents: %v", err)
+		return nil, fmt.Errorf("decode info file contents: %w", err)
 	}
 
 	return &out, nil
@@ -279,7 +279,7 @@ func writeInfoFile[T any](file InfoFile[T], obj T) (err error) {
 
 	f, err := os.OpenFile(filePath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o0600)
 	if nil != err {
-		return fmt.Errorf("open info file for write: %v", err)
+		return fmt.Errorf("open info file for write: %w", err)
 	}
 	defer func() {
 		if closeErr := f.Close(); nil != closeErr {
@@ -288,18 +288,18 @@ func writeInfoFile[T any](file InfoFile[T], obj T) (err error) {
 		if nil != err {
 			if removeErr := os.Remove(filePath); nil != removeErr {
 				if !errors.Is(removeErr, os.ErrNotExist) {
-					err = errors.Join(err, fmt.Errorf("remove info file: %v", removeErr))
+					err = errors.Join(err, fmt.Errorf("remove info file: %w", removeErr))
 				}
 			}
 		}
 	}()
 
 	if err := json.MarshalEncode(jsontext.NewEncoder(f), obj, json.FormatNilSliceAsNull(true)); nil != err {
-		return fmt.Errorf("write info content: %v", err)
+		return fmt.Errorf("write info content: %w", err)
 	}
 
 	if err := f.Sync(); nil != err {
-		return fmt.Errorf("sync info file: %v", err)
+		return fmt.Errorf("sync info file: %w", err)
 	}
 
 	return nil

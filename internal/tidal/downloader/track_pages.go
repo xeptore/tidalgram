@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/rs/zerolog"
-
 	"github.com/xeptore/tidalgram/internal/tidal/types"
 )
 
@@ -57,14 +55,12 @@ type trackPageQuery struct {
 
 func (d *Downloader) walkTrackPages(
 	ctx context.Context,
-	logger zerolog.Logger,
 	query trackPageQuery,
 	visit func(ListTrackMeta, TrackCreditsResponse) error,
 ) error {
 	for offset := 0; ; {
 		body, err := d.fetchListPagedItems(
 			ctx,
-			logger,
 			query.token,
 			query.country,
 			query.itemsURL,

@@ -22,7 +22,6 @@ func (d *Downloader) artistCredits(ctx context.Context, logger zerolog.Logger, i
 
 	tracks, err := d.fetchArtistCreditsTracks(
 		ctx,
-		logger,
 		creds.Token,
 		creds.CountryCode,
 		id,
@@ -60,15 +59,12 @@ func (d *Downloader) artistCredits(ctx context.Context, logger zerolog.Logger, i
 
 			exists, statErr := trackFs.Cover.IsDownloaded()
 			if nil != statErr {
-				logger.Error().Err(statErr).Msg("Failed to check if track cover exists")
-				return fmt.Errorf("check if track cover exists: %v", statErr)
+				return fmt.Errorf("check if track cover exists: %w", statErr)
 			}
 
 			if !exists {
 				coverBytes, err := d.fetchCover(
 					wgctx,
-					logger,
-					creds.Token,
 					track.CoverID,
 				)
 				if nil != err {
@@ -76,8 +72,7 @@ func (d *Downloader) artistCredits(ctx context.Context, logger zerolog.Logger, i
 				}
 
 				if err := trackFs.Cover.Write(coverBytes); nil != err {
-					logger.Error().Err(err).Msg("Failed to write track cover")
-					return fmt.Errorf("write track cover: %v", err)
+					return fmt.Errorf("write track cover: %w", err)
 				}
 			}
 
@@ -95,7 +90,6 @@ func (d *Downloader) artistCredits(ctx context.Context, logger zerolog.Logger, i
 
 				trackCredits, err := d.fetchTrackCredits(
 					wgctx,
-					logger,
 					creds.Token,
 					track.ID,
 				)
@@ -105,7 +99,6 @@ func (d *Downloader) artistCredits(ctx context.Context, logger zerolog.Logger, i
 
 				trackLyrics, err := d.downloadTrackLyrics(
 					wgctx,
-					logger,
 					creds.Token,
 					creds.CountryCode,
 					track.ID,
@@ -116,7 +109,6 @@ func (d *Downloader) artistCredits(ctx context.Context, logger zerolog.Logger, i
 
 				album, err := d.fetchAlbumMeta(
 					wgctx,
-					logger,
 					creds.Token,
 					creds.CountryCode,
 					track.AlbumID,
@@ -181,8 +173,7 @@ func (d *Downloader) artistCredits(ctx context.Context, logger zerolog.Logger, i
 		TrackIDs: lo.Map(tracks, func(t ListTrackMeta, _ int) string { return t.ID }),
 	}
 	if err := creditsFs.InfoFile.Write(info); nil != err {
-		logger.Error().Err(err).Msg("Failed to write artist credits info")
-		return fmt.Errorf("write artist credits info: %v", err)
+		return fmt.Errorf("write artist credits info: %w", err)
 	}
 
 	return nil
@@ -190,7 +181,6 @@ func (d *Downloader) artistCredits(ctx context.Context, logger zerolog.Logger, i
 
 func (d *Downloader) fetchArtistCreditsTracks(
 	ctx context.Context,
-	logger zerolog.Logger,
 	accessToken string,
 	countryCode string,
 	id string,
@@ -199,7 +189,6 @@ func (d *Downloader) fetchArtistCreditsTracks(
 
 	pagePath, err := d.fetchArtistCreditsPagePath(
 		ctx,
-		logger,
 		accessToken,
 		countryCode,
 		id,
@@ -214,7 +203,6 @@ func (d *Downloader) fetchArtistCreditsTracks(
 	for i := 0; ; i++ {
 		pageTracks, rem, err := d.artistCreditsTracksPage(
 			ctx,
-			logger,
 			accessToken,
 			countryCode,
 			pagePath,
@@ -237,7 +225,6 @@ func (d *Downloader) fetchArtistCreditsTracks(
 
 func (d *Downloader) fetchArtistCreditsPagePath(
 	ctx context.Context,
-	logger zerolog.Logger,
 	accessToken,
 	countryCode,
 	id string,
@@ -256,7 +243,6 @@ func (d *Downloader) fetchArtistCreditsPagePath(
 
 	respBytes, err := d.httpGet(
 		ctx,
-		logger,
 		accessToken,
 		reqURL.String(),
 	)
@@ -302,7 +288,6 @@ func (d *Downloader) fetchArtistCreditsPagePath(
 
 func (d *Downloader) artistCreditsTracksPage(
 	ctx context.Context,
-	logger zerolog.Logger,
 	accessToken string,
 	countryCode string,
 	pagePath string,
@@ -331,7 +316,6 @@ func (d *Downloader) artistCreditsTracksPage(
 
 	respBytes, err := d.httpGet(
 		ctx,
-		logger,
 		accessToken,
 		artistCreditsURL.String(),
 	)
@@ -369,8 +353,7 @@ func (d *Downloader) artistCreditsTracksPage(
 		} `json:"items"`
 	}
 	if err := json.Unmarshal(respBytes, &respBody); nil != err {
-		logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to decode artist credits tracks page response")
-		return nil, 0, fmt.Errorf("decode artist credits tracks page response: %v", err)
+		return nil, 0, fmt.Errorf("decode artist credits tracks page response: %w", err)
 	}
 
 	thisPageItemsCount := len(respBody.Items)
@@ -388,7 +371,6 @@ func (d *Downloader) artistCreditsTracksPage(
 			switch a.Type {
 			case types.ArtistTypeMain, types.ArtistTypeFeatured:
 			default:
-				logger.Error().Str("artist_type", a.Type).Msg("Unexpected artist credits artist type")
 				return nil, 0, fmt.Errorf("unexpected artist credits artist type: %s", a.Type)
 			}
 			artists[i] = types.TrackArtist{Name: a.Name, Type: a.Type}

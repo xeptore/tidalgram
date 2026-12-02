@@ -26,7 +26,7 @@ func BenchmarkDASHSave(b *testing.B) {
 	}
 	stream := dashStream{
 		Info: mpd.StreamInfo{Parts: mpd.Parts{ //nolint:exhaustruct_v5
-			InitializationURLTemplate: "https://example.test/segment/$Number$",
+			InitializationURLTemplate: "https://audio.tidal.com/segment/$Number$",
 			Count:                     segments,
 		}},
 		DownloadTimeout: time.Minute,
@@ -74,7 +74,7 @@ func BenchmarkVNDSave(b *testing.B) {
 	const fileSize = chunks * singlePartChunkSize
 	chunk := bytes.Repeat([]byte{0xac}, singlePartChunkSize)
 	stream := VNDTrackStream{
-		URL:                      "https://example.test/track",
+		URL:                      "https://audio.tidal.com/track",
 		DownloadTimeout:          time.Minute,
 		GetTrackFileSizeTimeout:  time.Minute,
 		VNDTrackPartsConcurrency: 4,

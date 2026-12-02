@@ -46,16 +46,23 @@ func connect(
 		return runErr //nolint:wrapcheck // Return the connection error as received on shutdown.
 	}
 
+	canceled := func(ctxErr error) error {
+		err := fmt.Errorf("start telegram connection: %w", ctxErr)
+		if stopErr := stopFunc(); stopErr != nil && !errors.Is(stopErr, ctxErr) {
+			return errors.Join(err, fmt.Errorf("stop telegram connection: %w", stopErr))
+		}
+
+		return err
+	}
+
 	select {
 	case <-ctx.Done():
-		_ = stopFunc()
-
-		return nil, fmt.Errorf("context done: %w", ctx.Err())
+		return nil, canceled(ctx.Err())
 	case <-runDone:
 		ctxErr := ctx.Err()
 		cancel()
 		if nil != ctxErr {
-			return nil, fmt.Errorf("context done: %w", ctxErr)
+			return nil, canceled(ctxErr)
 		}
 		if nil != runErr {
 			return nil, fmt.Errorf("run telegram connection: %w", runErr)
@@ -64,9 +71,7 @@ func connect(
 		return nil, errors.New("connection stopped before telegram initialization")
 	case <-initDone:
 		if err := ctx.Err(); nil != err {
-			_ = stopFunc()
-
-			return nil, fmt.Errorf("context done: %w", err)
+			return nil, canceled(err)
 		}
 
 		return stopFunc, nil

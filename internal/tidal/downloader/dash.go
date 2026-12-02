@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -21,7 +22,10 @@ import (
 	"github.com/xeptore/tidalgram/internal/tidal/mpd"
 )
 
-const dashChunkConcurrency = 4
+const (
+	dashChunkConcurrency = 4
+	maxTrackBytes        = 1 << 30
+)
 
 type dashStream struct {
 	Info            mpd.StreamInfo
@@ -30,7 +34,7 @@ type dashStream struct {
 
 func (d *dashStream) saveTo(
 	ctx context.Context,
-	logger zerolog.Logger,
+	_ zerolog.Logger,
 	transport http.RoundTripper,
 	accessToken string,
 	fileName string,
@@ -49,6 +53,7 @@ func (d *dashStream) saveTo(
 	numChunks := mathutil.DivCeil(d.Info.Parts.Count, maxChunkParts)
 	wg, wgctx := errgroup.WithContext(ctx)
 	wg.SetLimit(dashChunkConcurrency)
+	var trackBytes atomic.Int64
 	for i := range numChunks {
 		if nil != wgctx.Err() {
 			break
@@ -59,17 +64,15 @@ func (d *dashStream) saveTo(
 				return fmt.Errorf("start download worker: %w", err)
 			}
 
-			logger := logger.With().Int("chunk_index", i).Logger()
-
 			if err := d.downloadChunk(
 				wgctx,
-				logger,
 				transport,
 				accessToken,
 				chunkPrefix,
 				i,
+				&trackBytes,
 			); nil != err {
-				return fmt.Errorf("download track chunk: %w", err)
+				return fmt.Errorf("download track chunk %d: %w", i, err)
 			}
 
 			return nil
@@ -86,19 +89,16 @@ func (d *dashStream) saveTo(
 	// Sync the assembled track once after all writes succeed.
 	f, err := os.OpenFile(fileName, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o0600)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to create track file")
-		return fmt.Errorf("create track file: %v", err)
+		return fmt.Errorf("create track file: %w", err)
 	}
 	defer func() {
 		if closeErr := f.Close(); nil != closeErr {
-			logger.Error().Err(closeErr).Msg("Failed to close track file")
-			err = errors.Join(err, fmt.Errorf("close track file: %v", closeErr))
+			err = errors.Join(err, fmt.Errorf("close track file: %w", closeErr))
 		}
 		if nil != err {
 			if removeErr := os.Remove(fileName); nil != removeErr {
 				if !errors.Is(removeErr, os.ErrNotExist) {
-					logger.Error().Err(removeErr).Msg("Failed to remove incomplete track file")
-					err = errors.Join(err, fmt.Errorf("remove incomplete track file: %v", removeErr))
+					err = errors.Join(err, fmt.Errorf("remove incomplete track file: %w", removeErr))
 				}
 			}
 		}
@@ -109,7 +109,7 @@ func (d *dashStream) saveTo(
 			return fmt.Errorf("assemble track: %w", err)
 		}
 		chunkFileName := chunkPrefix + ".chunk." + strconv.Itoa(i)
-		if err := writeChunkToTrackFile(ctx, f, logger, chunkFileName); nil != err {
+		if err := writeChunkToTrackFile(ctx, f, chunkFileName); nil != err {
 			return fmt.Errorf("write track chunk to file: %w", err)
 		}
 	}
@@ -119,23 +119,20 @@ func (d *dashStream) saveTo(
 	}
 
 	if err := f.Sync(); nil != err {
-		logger.Error().Err(err).Msg("Failed to sync track file")
-		return fmt.Errorf("sync track file: %v", err)
+		return fmt.Errorf("sync track file: %w", err)
 	}
 
 	return nil
 }
 
-func writeChunkToTrackFile(ctx context.Context, f *os.File, logger zerolog.Logger, chunkFileName string) (err error) {
+func writeChunkToTrackFile(ctx context.Context, f *os.File, chunkFileName string) (err error) {
 	fp, err := os.OpenFile(chunkFileName, os.O_RDONLY, 0o0600)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to open track chunk file")
-		return fmt.Errorf("open track chunk file: %v", err)
+		return fmt.Errorf("open track chunk file: %w", err)
 	}
 	defer func() {
 		if closeErr := fp.Close(); nil != closeErr {
-			logger.Error().Err(closeErr).Msg("Failed to close track chunk file")
-			err = errors.Join(err, fmt.Errorf("close track chunk file: %v", closeErr))
+			err = errors.Join(err, fmt.Errorf("close track chunk file: %w", closeErr))
 		}
 	}()
 
@@ -149,14 +146,12 @@ func writeChunkToTrackFile(ctx context.Context, f *os.File, logger zerolog.Logge
 			break
 		}
 		if nil != err {
-			logger.Error().Err(err).Msg("Failed to copy track chunk to track file")
 			return fmt.Errorf("copy track chunk to track file: %w", err)
 		}
 	}
 
 	if err := os.Remove(chunkFileName); nil != err {
-		logger.Error().Err(err).Msg("Failed to remove track chunk file")
-		return fmt.Errorf("remove track chunk file: %v", err)
+		return fmt.Errorf("remove track chunk file: %w", err)
 	}
 
 	return nil
@@ -164,11 +159,11 @@ func writeChunkToTrackFile(ctx context.Context, f *os.File, logger zerolog.Logge
 
 func (d *dashStream) downloadChunk(
 	ctx context.Context,
-	logger zerolog.Logger,
 	transport http.RoundTripper,
 	accessToken string,
 	fileName string,
 	idx int,
+	trackBytes *atomic.Int64,
 ) (err error) {
 	f, err := os.OpenFile(
 		fileName+".chunk."+strconv.Itoa(idx),
@@ -176,13 +171,11 @@ func (d *dashStream) downloadChunk(
 		0o600,
 	)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to create track chunk file")
-		return fmt.Errorf("create track chunk file: %v", err)
+		return fmt.Errorf("create track chunk file: %w", err)
 	}
 	defer func() {
 		if closeErr := f.Close(); nil != closeErr {
-			logger.Error().Err(closeErr).Msg("Failed to close track chunk file")
-			err = errors.Join(err, fmt.Errorf("close track chunk file: %v", closeErr))
+			err = errors.Join(err, fmt.Errorf("close track chunk file: %w", closeErr))
 		}
 	}()
 
@@ -203,7 +196,6 @@ func (d *dashStream) downloadChunk(
 		)
 		if err := d.downloadSegment(
 			ctx,
-			logger,
 			transport,
 			accessToken,
 			link,
@@ -214,12 +206,19 @@ func (d *dashStream) downloadChunk(
 		}
 	}
 
+	info, err := f.Stat()
+	if nil != err {
+		return fmt.Errorf("stat track chunk: %w", err)
+	}
+	if trackBytes.Add(info.Size()) > maxTrackBytes {
+		return errors.New("track exceeds size limit")
+	}
+
 	return nil
 }
 
 func (d *dashStream) downloadSegment(
 	ctx context.Context,
-	logger zerolog.Logger,
 	transport http.RoundTripper,
 	accessToken string,
 	link string,
@@ -233,42 +232,39 @@ func (d *dashStream) downloadSegment(
 		nil,
 	)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to create get track segment request")
 		return fmt.Errorf("create get track segment request: %w", err)
 	}
 
-	req.Header.Add("Authorization", "Bearer "+accessToken)
+	if err := authorizeMediaRequest(req, accessToken); nil != err {
+		return fmt.Errorf("validate media destination: %w", err)
+	}
 
-	client := http.Client{Transport: transport, Timeout: d.DownloadTimeout} //nolint:exhaustruct_v5
+	client := http.Client{ //nolint:exhaustruct_v5
+		Transport:     transport,
+		CheckRedirect: httputil.StopRedirect,
+		Timeout:       d.DownloadTimeout,
+	}
 	resp, err := client.Do(req)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to send track segment download request")
 		return fmt.Errorf("send track segment download request: %w", err)
 	}
 	defer func() {
 		if closeErr := resp.Body.Close(); nil != closeErr {
-			logger.Error().Err(closeErr).Msg("Failed to close get track segment response body")
-			err = errors.Join(err, fmt.Errorf("close get track segment response body: %v", closeErr))
+			err = errors.Join(err, fmt.Errorf("close get track segment response body: %w", closeErr))
 		}
 	}()
 
 	switch code := resp.StatusCode; code {
 	case http.StatusOK:
 	case http.StatusUnauthorized:
-		respBytes, err := io.ReadAll(resp.Body)
+		respBytes, err := httputil.ReadResponseBody(resp.Body)
 		if nil != err {
-			logger.Error().Err(err).Msg("Failed to read 401 response body")
 			return fmt.Errorf("read 401 response body: %w", err)
 		}
 
 		expired, expiredErr := httputil.IsTokenExpiredResponse(respBytes)
 		if nil != expiredErr {
-			logger.Error().
-				Err(expiredErr).
-				Bytes("response_body", respBytes).
-				Msg("Failed to check if 401 response is token expired")
-
-			return fmt.Errorf("check if 401 response is token expired: %v", expiredErr)
+			return fmt.Errorf("check if 401 response is token expired: %w", expiredErr)
 		}
 
 		if expired {
@@ -277,65 +273,45 @@ func (d *dashStream) downloadSegment(
 
 		invalid, invalidErr := httputil.IsTokenInvalidResponse(respBytes)
 		if nil != invalidErr {
-			logger.Error().
-				Err(invalidErr).
-				Bytes("response_body", respBytes).
-				Msg("Failed to check if 401 response is token invalid")
-
-			return fmt.Errorf("check if 401 response is token invalid: %v", invalidErr)
+			return fmt.Errorf("check if 401 response is token invalid: %w", invalidErr)
 		}
 
 		if invalid {
 			return auth.ErrUnauthorized
 		}
 
-		logger.Error().Bytes("response_body", respBytes).Msg("Unexpected 401 response")
-
-		return fmt.Errorf("unexpected 401 response with body: %s", string(respBytes))
+		return errors.New("unexpected 401 response")
 	case http.StatusTooManyRequests:
 		return ErrTooManyRequests
 	case http.StatusForbidden:
-		respBytes, err := io.ReadAll(resp.Body)
+		respBytes, err := httputil.ReadResponseBody(resp.Body)
 		if nil != err {
-			logger.Error().Err(err).Msg("Failed to read 403 response body")
 			return fmt.Errorf("read 403 response body: %w", err)
 		}
 
 		rateLimited, rateLimitedErr := httputil.IsTooManyErrorResponse(resp, respBytes)
 		if nil != rateLimitedErr {
-			logger.Error().
-				Err(rateLimitedErr).
-				Bytes("response_body", respBytes).
-				Msg("Failed to check if 403 response is too many requests")
-
-			return fmt.Errorf("check if 403 response is too many requests: %v", rateLimitedErr)
+			return fmt.Errorf("check if 403 response is too many requests: %w", rateLimitedErr)
 		}
 
 		if rateLimited {
 			return ErrTooManyRequests
 		}
 
-		logger.Error().Bytes("response_body", respBytes).Msg("Unexpected 403 response")
-
-		return fmt.Errorf("unexpected 403 response with body: %s", string(respBytes))
+		return errors.New("unexpected 403 response")
 	default:
-		respBytes, err := io.ReadAll(resp.Body)
-		if nil != err {
-			logger.Error().Err(err).Int("status_code", code).Msg("Failed to read response body")
-			return fmt.Errorf("read response body: %w", err)
-		}
-
-		logger.Error().Int("status_code", code).Bytes("response_body", respBytes).Msg("Unexpected response status code")
-
-		return fmt.Errorf("unexpected response code %d with body: %s", code, string(respBytes))
+		return fmt.Errorf("unexpected response code %d", code)
 	}
 
-	n, copyErr := io.CopyBuffer(dst, resp.Body, buffer)
+	const maxSegmentBytes = 16 << 20
+	n, copyErr := io.CopyBuffer(dst, io.LimitReader(resp.Body, maxSegmentBytes+1), buffer)
 	if nil != copyErr {
-		logger.Error().Err(copyErr).Msg("Failed to write track segment to file")
 		return fmt.Errorf("write track segment to file: %w", copyErr)
 	}
 
+	if n > maxSegmentBytes {
+		return errors.New("track segment exceeds size limit")
+	}
 	if n == 0 {
 		return errors.New("empty track segment")
 	}

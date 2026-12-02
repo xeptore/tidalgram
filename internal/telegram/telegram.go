@@ -51,11 +51,11 @@ func LoginWithTerminal(
 
 	storage, err := NewStorage(conf.Storage.Path)
 	if nil != err {
-		return fmt.Errorf("create storage: %v", err)
+		return fmt.Errorf("create storage: %w", err)
 	}
 	defer func() {
 		if closeErr := storage.Close(); nil != closeErr {
-			err = errors.Join(err, fmt.Errorf("close storage: %v", closeErr))
+			err = errors.Join(err, fmt.Errorf("close storage: %w", closeErr))
 		}
 	}()
 
@@ -78,21 +78,22 @@ func LoginWithTerminal(
 
 	err = client.Run(ctx, func(ctx context.Context) error {
 		var lines int
-		_, err = client.QR().Auth(
+		_, authErr := client.QR().Auth(
 			ctx,
 			qrlogin.OnLoginToken(dispatcher),
 			func(ctx context.Context, token qrlogin.Token) error {
 				qr, err := qrcode.New(token.URL(), qrcode.Highest)
 				if nil != err {
-					return fmt.Errorf("create qr code: %v", err)
+					return fmt.Errorf("create qr code: %w", err)
 				}
 
 				const noInverseColor = false
 				code := qr.ToSmallString(noInverseColor)
 				lines = strings.Count(code, "\n")
 
-				fmt.Fprint(stdout, code)
-				fmt.Fprint(stdout, strings.Repeat(text.CursorUp.Sprint(), lines))
+				if _, err := fmt.Fprint(stdout, code+strings.Repeat(text.CursorUp.Sprint(), lines)); err != nil {
+					return fmt.Errorf("display login qr code: %w", err)
+				}
 
 				return nil
 			},
@@ -105,12 +106,14 @@ func LoginWithTerminal(
 			out.WriteString(text.CursorDown.Sprint())
 		}
 		out.WriteString(text.CursorUp.Sprintn(lines))
-		fmt.Fprint(stdout, out.String())
+		if _, err := fmt.Fprint(stdout, out.String()); err != nil {
+			return errors.Join(authErr, fmt.Errorf("clear login qr code: %w", err))
+		}
 
-		if nil != err {
+		if authErr != nil {
 			// https://core.telegram.org/api/auth#2fa
-			if !tgerr.Is(err, "SESSION_PASSWORD_NEEDED") {
-				return fmt.Errorf("unknown error from qr code login: %w", err)
+			if !tgerr.Is(authErr, "SESSION_PASSWORD_NEEDED") {
+				return fmt.Errorf("log in with qr code: %w", authErr)
 			}
 
 			if err := ctx.Err(); nil != err {
@@ -127,11 +130,11 @@ func LoginWithTerminal(
 				survey.WithStdio(stdin, stdout, stdout),
 				survey.WithShowCursor(true),
 			}
-			if err = survey.AskOne(prompt, &pwd, askOpts...); nil != err {
-				return fmt.Errorf("ask for 2fa password: %v", err)
+			if err := survey.AskOne(prompt, &pwd, askOpts...); nil != err {
+				return fmt.Errorf("ask for 2fa password: %w", err)
 			}
 
-			if _, err = client.Auth().Password(ctx, pwd); nil != err {
+			if _, err := client.Auth().Password(ctx, pwd); nil != err {
 				return fmt.Errorf("finalize login with 2fa password: %w", err)
 			}
 		}
@@ -141,7 +144,9 @@ func LoginWithTerminal(
 			return fmt.Errorf("get logged in user: %w", err)
 		}
 
-		fmt.Fprint(stdout, text.EraseLine.Sprint())
+		if _, err := fmt.Fprint(stdout, text.EraseLine.Sprint()); err != nil {
+			return fmt.Errorf("clear login prompt: %w", err)
+		}
 
 		logger.
 			Info().
@@ -165,11 +170,11 @@ func LoginWithTerminal(
 func Logout(ctx context.Context, logger zerolog.Logger, conf config.Telegram) (err error) {
 	storage, err := NewStorage(conf.Storage.Path)
 	if nil != err {
-		return fmt.Errorf("create storage: %v", err)
+		return fmt.Errorf("create storage: %w", err)
 	}
 	defer func() {
 		if closeErr := storage.Close(); nil != closeErr {
-			err = errors.Join(err, fmt.Errorf("close storage: %v", closeErr))
+			err = errors.Join(err, fmt.Errorf("close storage: %w", closeErr))
 		}
 	}()
 

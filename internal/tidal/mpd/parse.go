@@ -93,12 +93,12 @@ func ParseStreamInfo(r io.Reader) (*StreamInfo, error) {
 	dec := xml.NewDecoder(r)
 	dec.Strict = true
 	if err := dec.Decode(&mpd); nil != err {
-		return nil, fmt.Errorf("parse mpd: %v", err)
+		return nil, fmt.Errorf("parse mpd: %w", err)
 	}
 
 	parts, err := mpd.parts()
 	if nil != err {
-		return nil, fmt.Errorf("get parts: %v", err)
+		return nil, fmt.Errorf("get parts: %w", err)
 	}
 
 	return &StreamInfo{

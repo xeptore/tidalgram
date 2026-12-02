@@ -39,8 +39,7 @@ func (d *Downloader) fetchStream(
 	trackURL := fmt.Sprintf(trackStreamAPIFormat, id)
 	reqURL, err := url.Parse(trackURL)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to parse track URL to build track stream URLs")
-		return nil, "", "", fmt.Errorf("parse track url to build track stream urls: %v", err)
+		return nil, "", "", fmt.Errorf("parse track url to build track stream urls: %w", err)
 	}
 
 	params := make(url.Values, 5)
@@ -61,46 +60,38 @@ func (d *Downloader) fetchStream(
 		nil,
 	)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to create get track stream URLs request")
-		return nil, "", "", fmt.Errorf("create get track stream urls request: %v", err)
+		return nil, "", "", fmt.Errorf("create get track stream urls request: %w", err)
 	}
 
 	req.Header.Add("Accept", "application/vnd.api+json")
 	req.Header.Add("Authorization", "Bearer "+accessToken)
 
 	client := http.Client{ //nolint:exhaustruct_v5
-		Transport: d.transport,
-		Timeout:   time.Duration(d.conf.Timeouts.GetStreamURLs) * time.Second,
+		Transport:     d.transport,
+		CheckRedirect: httputil.StopRedirect,
+		Timeout:       time.Duration(d.conf.Timeouts.GetStreamURLs) * time.Second,
 	}
 	resp, err := client.Do(req)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to send get track stream URLs request")
 		return nil, "", "", fmt.Errorf("send get stream urls request: %w", err)
 	}
 	defer func() {
 		if closeErr := resp.Body.Close(); nil != closeErr {
-			logger.Error().Err(closeErr).Msg("Failed to close get track stream URLs response body")
-			err = errors.Join(err, fmt.Errorf("close get track stream urls response body: %v", closeErr))
+			err = errors.Join(err, fmt.Errorf("close get track stream urls response body: %w", closeErr))
 		}
 	}()
 
 	switch code := resp.StatusCode; code {
 	case http.StatusOK:
 	case http.StatusUnauthorized:
-		respBytes, err := io.ReadAll(resp.Body)
+		respBytes, err := httputil.ReadResponseBody(resp.Body)
 		if nil != err {
-			logger.Error().Err(err).Msg("Failed to read 401 response body")
 			return nil, "", "", fmt.Errorf("read 401 response body: %w", err)
 		}
 
 		expired, expiredErr := httputil.IsTokenExpiredResponse(respBytes)
 		if nil != expiredErr {
-			logger.Error().
-				Err(expiredErr).
-				Bytes("response_body", respBytes).
-				Msg("Failed to check if 401 response is token expired")
-
-			return nil, "", "", fmt.Errorf("check if 401 response is token expired: %v", expiredErr)
+			return nil, "", "", fmt.Errorf("check if 401 response is token expired: %w", expiredErr)
 		}
 
 		if expired {
@@ -109,62 +100,38 @@ func (d *Downloader) fetchStream(
 
 		invalid, invalidErr := httputil.IsTokenInvalidResponse(respBytes)
 		if nil != invalidErr {
-			logger.Error().
-				Err(invalidErr).
-				Bytes("response_body", respBytes).
-				Msg("Failed to check if 401 response is token invalid")
-
-			return nil, "", "", fmt.Errorf("check if 401 response is token invalid: %v", invalidErr)
+			return nil, "", "", fmt.Errorf("check if 401 response is token invalid: %w", invalidErr)
 		}
 
 		if invalid {
 			return nil, "", "", auth.ErrUnauthorized
 		}
 
-		logger.Error().Bytes("response_body", respBytes).Msg("Unexpected 401 response")
-
-		return nil, "", "", fmt.Errorf("unexpected 401 response with body: %s", string(respBytes))
+		return nil, "", "", errors.New("unexpected 401 response")
 	case http.StatusTooManyRequests:
 		return nil, "", "", ErrTooManyRequests
 	case http.StatusForbidden:
-		respBytes, err := io.ReadAll(resp.Body)
+		respBytes, err := httputil.ReadResponseBody(resp.Body)
 		if nil != err {
-			logger.Error().Err(err).Msg("Failed to read 403 response body")
 			return nil, "", "", fmt.Errorf("read 403 response body: %w", err)
 		}
 
 		rateLimited, rateLimitedErr := httputil.IsTooManyErrorResponse(resp, respBytes)
 		if nil != rateLimitedErr {
-			logger.Error().
-				Err(rateLimitedErr).
-				Bytes("response_body", respBytes).
-				Msg("Failed to check if 403 response is too many requests")
-
-			return nil, "", "", fmt.Errorf("check if 403 response is too many requests: %v", rateLimitedErr)
+			return nil, "", "", fmt.Errorf("check if 403 response is too many requests: %w", rateLimitedErr)
 		}
 
 		if rateLimited {
 			return nil, "", "", ErrTooManyRequests
 		}
 
-		logger.Error().Bytes("response_body", respBytes).Msg("Unexpected 403 response")
-
-		return nil, "", "", fmt.Errorf("unexpected 403 response with body: %s", string(respBytes))
+		return nil, "", "", errors.New("unexpected 403 response")
 	default:
-		respBytes, err := io.ReadAll(resp.Body)
-		if nil != err {
-			logger.Error().Err(err).Int("status_code", code).Msg("Failed to read response body")
-			return nil, "", "", fmt.Errorf("read response body: %w", err)
-		}
-
-		logger.Error().Int("status_code", code).Bytes("response_body", respBytes).Msg("Unexpected response status code")
-
-		return nil, "", "", fmt.Errorf("unexpected response code %d with body: %s", code, string(respBytes))
+		return nil, "", "", fmt.Errorf("unexpected response code %d", code)
 	}
 
-	respBytes, err := io.ReadAll(resp.Body)
+	respBytes, err := httputil.ReadResponseBody(resp.Body)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to read 200 response body")
 		return nil, "", "", fmt.Errorf("read 200 response body: %w", err)
 	}
 
@@ -177,20 +144,17 @@ func (d *Downloader) fetchStream(
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(respBytes, &respBody); nil != err {
-		logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to decode 200 response body")
 		return nil, "", "", fmt.Errorf("decode 200 response body: %w", err)
 	}
 
 	manifestReader, err := decodeTrackManifestURI(respBody.Data.Attributes.URI)
 	if nil != err {
-		logger.Error().Err(err).Str("uri", respBody.Data.Attributes.URI).Msg("Failed to decode track manifest URI")
-		return nil, "", "", fmt.Errorf("decode track manifest uri: %v", err)
+		return nil, "", "", fmt.Errorf("decode track manifest uri: %w", err)
 	}
 
 	info, err := mpd.ParseStreamInfo(manifestReader)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to parse stream info")
-		return nil, "", "", fmt.Errorf("parse stream info: %v", err)
+		return nil, "", "", fmt.Errorf("parse stream info: %w", err)
 	}
 
 	ext, err = types.InferTrackExt(info.MIMEType, info.Codec)
@@ -202,7 +166,7 @@ func (d *Downloader) fetchStream(
 			Str("codec", info.Codec).
 			Msg("Failed to infer track extension")
 
-		return nil, "", "", fmt.Errorf("infer track extension: %v", err)
+		return nil, "", "", fmt.Errorf("infer track extension: %w", err)
 	}
 
 	quality = trackManifestQuality(respBody.Data.Attributes.Formats, info)
@@ -217,7 +181,7 @@ const trackManifestDataURIPrefix = "data:application/dash+xml;base64,"
 
 func decodeTrackManifestURI(uri string) (io.Reader, error) {
 	if !strings.HasPrefix(uri, trackManifestDataURIPrefix) {
-		return nil, fmt.Errorf("unexpected track manifest uri scheme: %s", uri)
+		return nil, errors.New("unexpected track manifest URI scheme")
 	}
 
 	b64 := strings.TrimPrefix(uri, trackManifestDataURIPrefix)
@@ -250,4 +214,20 @@ func trackManifestQuality(formats []string, info *mpd.StreamInfo) string {
 	}
 
 	return types.FormatTrackQuality(info.Codec, bitDepth, sampleRate)
+}
+
+// authorizeMediaRequest validates URLs selected by playback manifests. Only the
+// TIDAL API origin receives the account bearer token.
+func authorizeMediaRequest(req *http.Request, accessToken string) error {
+	host := strings.ToLower(req.URL.Hostname())
+	if req.URL.Scheme != httpsScheme || req.URL.User != nil ||
+		(req.URL.Port() != "" && req.URL.Port() != "443") ||
+		(!strings.HasSuffix(host, ".tidal.com") && !strings.HasSuffix(host, ".wimpmusic.com")) {
+		return errors.New("untrusted TIDAL media destination")
+	}
+	if host == "api.tidal.com" {
+		req.Header.Set("Authorization", "Bearer "+accessToken)
+	}
+
+	return nil
 }

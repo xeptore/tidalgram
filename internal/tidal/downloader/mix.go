@@ -5,7 +5,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"time"
@@ -24,7 +23,6 @@ func (d *Downloader) mix(ctx context.Context, logger zerolog.Logger, id string) 
 	creds := d.auth.Credentials()
 	mix, err := d.fetchMixMeta(
 		ctx,
-		logger,
 		creds.Token,
 		creds.CountryCode,
 		id,
@@ -35,7 +33,6 @@ func (d *Downloader) mix(ctx context.Context, logger zerolog.Logger, id string) 
 
 	tracks, err := d.fetchMixTracks(
 		ctx,
-		logger,
 		creds.Token,
 		creds.CountryCode,
 		id,
@@ -73,15 +70,12 @@ func (d *Downloader) mix(ctx context.Context, logger zerolog.Logger, id string) 
 
 			exists, statErr := trackFs.Cover.IsDownloaded()
 			if nil != statErr {
-				logger.Error().Err(statErr).Msg("Failed to check if track cover exists")
-				return fmt.Errorf("check if track cover exists: %v", statErr)
+				return fmt.Errorf("check if track cover exists: %w", statErr)
 			}
 
 			if !exists {
 				coverBytes, err := d.fetchCover(
 					wgctx,
-					logger,
-					creds.Token,
 					track.CoverID,
 				)
 				if nil != err {
@@ -89,8 +83,7 @@ func (d *Downloader) mix(ctx context.Context, logger zerolog.Logger, id string) 
 				}
 
 				if err := trackFs.Cover.Write(coverBytes); nil != err {
-					logger.Error().Err(err).Msg("Failed to write track cover")
-					return fmt.Errorf("write track cover: %v", err)
+					return fmt.Errorf("write track cover: %w", err)
 				}
 			}
 
@@ -108,7 +101,6 @@ func (d *Downloader) mix(ctx context.Context, logger zerolog.Logger, id string) 
 
 				trackCredits, err := d.fetchTrackCredits(
 					wgctx,
-					logger,
 					creds.Token,
 					track.ID,
 				)
@@ -118,7 +110,6 @@ func (d *Downloader) mix(ctx context.Context, logger zerolog.Logger, id string) 
 
 				trackLyrics, err := d.downloadTrackLyrics(
 					wgctx,
-					logger,
 					creds.Token,
 					creds.CountryCode,
 					track.ID,
@@ -129,7 +120,6 @@ func (d *Downloader) mix(ctx context.Context, logger zerolog.Logger, id string) 
 
 				album, err := d.fetchAlbumMeta(
 					wgctx,
-					logger,
 					creds.Token,
 					creds.CountryCode,
 					track.AlbumID,
@@ -195,8 +185,7 @@ func (d *Downloader) mix(ctx context.Context, logger zerolog.Logger, id string) 
 		TrackIDs: lo.Map(tracks, func(t ListTrackMeta, _ int) string { return t.ID }),
 	}
 	if err := mixFs.InfoFile.Write(info); nil != err {
-		logger.Error().Err(err).Msg("Failed to write mix info")
-		return fmt.Errorf("write mix info: %v", err)
+		return fmt.Errorf("write mix info: %w", err)
 	}
 
 	return nil
@@ -204,7 +193,6 @@ func (d *Downloader) mix(ctx context.Context, logger zerolog.Logger, id string) 
 
 func (d *Downloader) fetchMixMeta(
 	ctx context.Context,
-	logger zerolog.Logger,
 	accessToken string,
 	countryCode string,
 	id string,
@@ -212,8 +200,7 @@ func (d *Downloader) fetchMixMeta(
 	mixInfoURL := "https://tidal.com/v1/pages/mix"
 	reqURL, err := url.Parse(mixInfoURL)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to parse mix info URL")
-		return nil, fmt.Errorf("parse mix info url: %v", err)
+		return nil, fmt.Errorf("parse mix info url: %w", err)
 	}
 
 	reqParams := make(url.Values, 4)
@@ -230,7 +217,6 @@ func (d *Downloader) fetchMixMeta(
 		nil,
 	)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to create get mix info request")
 		return nil, fmt.Errorf("create get mix info request: %w", err)
 	}
 
@@ -242,38 +228,31 @@ func (d *Downloader) fetchMixMeta(
 	req.Header.Add("Accept", "application/json")
 
 	client := http.Client{ //nolint:exhaustruct_v5
-		Transport: d.transport,
-		Timeout:   time.Duration(d.conf.Timeouts.GetMixInfo) * time.Second,
+		Transport:     d.transport,
+		CheckRedirect: httputil.StopRedirect,
+		Timeout:       time.Duration(d.conf.Timeouts.GetMixInfo) * time.Second,
 	}
 	resp, err := client.Do(req)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to send get mix info request")
 		return nil, fmt.Errorf("send get mix info request: %w", err)
 	}
 	defer func() {
 		if closeErr := resp.Body.Close(); nil != closeErr {
-			logger.Error().Err(closeErr).Msg("Failed to close get mix info response body")
-			err = errors.Join(err, fmt.Errorf("close get mix info response body: %v", closeErr))
+			err = errors.Join(err, fmt.Errorf("close get mix info response body: %w", closeErr))
 		}
 	}()
 
 	switch code := resp.StatusCode; code {
 	case http.StatusOK:
 	case http.StatusUnauthorized:
-		respBytes, err := io.ReadAll(resp.Body)
+		respBytes, err := httputil.ReadResponseBody(resp.Body)
 		if nil != err {
-			logger.Error().Err(err).Msg("Failed to read 401 response body")
 			return nil, fmt.Errorf("read 401 response body: %w", err)
 		}
 
 		expired, expiredErr := httputil.IsTokenExpiredResponse(respBytes)
 		if nil != expiredErr {
-			logger.Error().
-				Err(expiredErr).
-				Bytes("response_body", respBytes).
-				Msg("Failed to check if 401 response is token expired")
-
-			return nil, fmt.Errorf("check if 401 response is token expired: %v", expiredErr)
+			return nil, fmt.Errorf("check if 401 response is token expired: %w", expiredErr)
 		}
 
 		if expired {
@@ -282,61 +261,37 @@ func (d *Downloader) fetchMixMeta(
 
 		invalid, invalidErr := httputil.IsTokenInvalidResponse(respBytes)
 		if nil != invalidErr {
-			logger.Error().
-				Err(invalidErr).
-				Bytes("response_body", respBytes).
-				Msg("Failed to check if 401 response is token invalid")
-
-			return nil, fmt.Errorf("check if 401 response is token invalid: %v", invalidErr)
+			return nil, fmt.Errorf("check if 401 response is token invalid: %w", invalidErr)
 		}
 
 		if invalid {
 			return nil, auth.ErrUnauthorized
 		}
 
-		logger.Error().Bytes("response_body", respBytes).Msg("Unexpected 401 response")
-
-		return nil, fmt.Errorf("unexpected 401 response with body: %s", string(respBytes))
+		return nil, errors.New("unexpected 401 response")
 	case http.StatusTooManyRequests:
 		return nil, ErrTooManyRequests
 	case http.StatusForbidden:
-		respBytes, err := io.ReadAll(resp.Body)
+		respBytes, err := httputil.ReadResponseBody(resp.Body)
 		if nil != err {
-			logger.Error().Err(err).Msg("Failed to read 403 response body")
 			return nil, fmt.Errorf("read 403 response body: %w", err)
 		}
 		rateLimited, rateLimitedErr := httputil.IsTooManyErrorResponse(resp, respBytes)
 		if nil != rateLimitedErr {
-			logger.Error().
-				Err(rateLimitedErr).
-				Bytes("response_body", respBytes).
-				Msg("Failed to check if 403 response is too many requests")
-
-			return nil, fmt.Errorf("check if 403 response is too many requests: %v", rateLimitedErr)
+			return nil, fmt.Errorf("check if 403 response is too many requests: %w", rateLimitedErr)
 		}
 
 		if rateLimited {
 			return nil, ErrTooManyRequests
 		}
 
-		logger.Error().Bytes("response_body", respBytes).Msg("Unexpected 403 response")
-
-		return nil, fmt.Errorf("unexpected 403 response with body: %s", string(respBytes))
+		return nil, errors.New("unexpected 403 response")
 	default:
-		respBytes, err := io.ReadAll(resp.Body)
-		if nil != err {
-			logger.Error().Err(err).Int("status_code", code).Msg("Failed to read response body")
-			return nil, fmt.Errorf("read response body: %w", err)
-		}
-
-		logger.Error().Int("status_code", code).Bytes("response_body", respBytes).Msg("Unexpected response status code")
-
-		return nil, fmt.Errorf("unexpected response code %d with body: %s", code, string(respBytes))
+		return nil, fmt.Errorf("unexpected response code %d", code)
 	}
 
-	respBytes, err := io.ReadAll(resp.Body)
+	respBytes, err := httputil.ReadResponseBody(resp.Body)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to read 200 response body")
 		return nil, fmt.Errorf("read 200 response body: %w", err)
 	}
 
@@ -344,11 +299,9 @@ func (d *Downloader) fetchMixMeta(
 		Title *string `json:"title"`
 	}
 	if err := json.Unmarshal(respBytes, &body); nil != err {
-		logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Invalid mix info response json")
 		return nil, fmt.Errorf("decode mix info response: %w", err)
 	}
 	if nil == body.Title {
-		logger.Error().Bytes("response_body", respBytes).Msg("Unexpected mix info response")
 		return nil, fmt.Errorf("unexpected mix info response: %s", string(respBytes))
 	}
 
@@ -361,7 +314,6 @@ type MixMeta struct {
 
 func (d *Downloader) fetchMixTracks(
 	ctx context.Context,
-	logger zerolog.Logger,
 	accessToken string,
 	countryCode string,
 	id string,
@@ -380,7 +332,6 @@ func (d *Downloader) fetchMixTracks(
 	}
 	if err := d.walkTrackPages(
 		ctx,
-		logger,
 		query,
 		visit,
 	); err != nil {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -109,14 +108,11 @@ func (d *Downloader) Download(ctx context.Context, logger zerolog.Logger, link t
 
 func (d *Downloader) fetchListPagedItems(
 	ctx context.Context,
-	logger zerolog.Logger,
 	accessToken string,
 	countryCode string,
 	itemsURL string,
 	offset int,
 ) ([]byte, error) {
-	logger = logger.With().Str("items_url", itemsURL).Logger()
-
 	reqParams := make(url.Values, 3)
 	reqParams.Add("countryCode", countryCode)
 	reqParams.Add("limit", strconv.Itoa(pageSize))
@@ -124,15 +120,13 @@ func (d *Downloader) fetchListPagedItems(
 
 	reqURL, err := url.Parse(itemsURL)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to parse page items URL")
-		return nil, fmt.Errorf("parse page items url: %v", err)
+		return nil, fmt.Errorf("parse page items url: %w", err)
 	}
 
 	reqURL.RawQuery = reqParams.Encode()
 
 	return d.httpGet(
 		ctx,
-		logger,
 		accessToken,
 		reqURL.String(),
 	)
@@ -140,7 +134,6 @@ func (d *Downloader) fetchListPagedItems(
 
 func (d *Downloader) httpGet(
 	ctx context.Context,
-	logger zerolog.Logger,
 	accessToken string,
 	url string,
 ) (b []byte, err error) {
@@ -151,7 +144,6 @@ func (d *Downloader) httpGet(
 		nil,
 	)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to create get page items request")
 		return nil, fmt.Errorf("create get page items request: %w", err)
 	}
 
@@ -159,38 +151,31 @@ func (d *Downloader) httpGet(
 	req.Header.Add("Accept", "application/json")
 
 	client := http.Client{ //nolint:exhaustruct_v5
-		Transport: d.transport,
-		Timeout:   time.Duration(d.conf.Timeouts.GetPagedTracks) * time.Second,
+		Transport:     d.transport,
+		CheckRedirect: httputil.StopRedirect,
+		Timeout:       time.Duration(d.conf.Timeouts.GetPagedTracks) * time.Second,
 	}
 	resp, err := client.Do(req)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to send get paged tracks request")
 		return nil, fmt.Errorf("send get paged tracks request: %w", err)
 	}
 	defer func() {
 		if closeErr := resp.Body.Close(); nil != closeErr {
-			logger.Error().Err(closeErr).Msg("Failed to close get page items response body")
-			err = errors.Join(err, fmt.Errorf("close get page items response body: %v", closeErr))
+			err = errors.Join(err, fmt.Errorf("close get page items response body: %w", closeErr))
 		}
 	}()
 
 	switch code := resp.StatusCode; code {
 	case http.StatusOK:
 	case http.StatusUnauthorized:
-		respBytes, err := io.ReadAll(resp.Body)
+		respBytes, err := httputil.ReadResponseBody(resp.Body)
 		if nil != err {
-			logger.Error().Err(err).Msg("Failed to read 401 response body")
 			return nil, fmt.Errorf("read 401 response body: %w", err)
 		}
 
 		expired, expiredErr := httputil.IsTokenExpiredResponse(respBytes)
 		if nil != expiredErr {
-			logger.Error().
-				Err(expiredErr).
-				Bytes("response_body", respBytes).
-				Msg("Failed to check if 401 response is token expired")
-
-			return nil, fmt.Errorf("check if 401 response is token expired: %v", expiredErr)
+			return nil, fmt.Errorf("check if 401 response is token expired: %w", expiredErr)
 		}
 
 		if expired {
@@ -199,62 +184,38 @@ func (d *Downloader) httpGet(
 
 		invalid, invalidErr := httputil.IsTokenInvalidResponse(respBytes)
 		if nil != invalidErr {
-			logger.Error().
-				Err(invalidErr).
-				Bytes("response_body", respBytes).
-				Msg("Failed to check if 401 response is token invalid")
-
-			return nil, fmt.Errorf("check if 401 response is token invalid: %v", invalidErr)
+			return nil, fmt.Errorf("check if 401 response is token invalid: %w", invalidErr)
 		}
 
 		if invalid {
 			return nil, auth.ErrUnauthorized
 		}
 
-		logger.Error().Bytes("response_body", respBytes).Msg("Unexpected 401 response")
-
-		return nil, fmt.Errorf("unexpected 401 response with body: %s", string(respBytes))
+		return nil, errors.New("unexpected 401 response")
 	case http.StatusTooManyRequests:
 		return nil, ErrTooManyRequests
 	case http.StatusForbidden:
-		respBytes, err := io.ReadAll(resp.Body)
+		respBytes, err := httputil.ReadResponseBody(resp.Body)
 		if nil != err {
-			logger.Error().Err(err).Msg("Failed to read 403 response body")
 			return nil, fmt.Errorf("read 403 response body: %w", err)
 		}
 
 		rateLimited, rateLimitedErr := httputil.IsTooManyErrorResponse(resp, respBytes)
 		if nil != rateLimitedErr {
-			logger.Error().
-				Err(rateLimitedErr).
-				Bytes("response_body", respBytes).
-				Msg("Failed to check if 403 response is too many requests")
-
-			return nil, fmt.Errorf("check if 403 response is too many requests: %v", rateLimitedErr)
+			return nil, fmt.Errorf("check if 403 response is too many requests: %w", rateLimitedErr)
 		}
 
 		if rateLimited {
 			return nil, ErrTooManyRequests
 		}
 
-		logger.Error().Bytes("response_body", respBytes).Msg("Unexpected 403 response")
-
-		return nil, fmt.Errorf("unexpected 403 response with body: %s", string(respBytes))
+		return nil, errors.New("unexpected 403 response")
 	default:
-		respBytes, err := io.ReadAll(resp.Body)
-		if nil != err {
-			logger.Error().Err(err).Int("status_code", code).Msg("Failed to read unexpected response body")
-			return nil, fmt.Errorf("read unexpected response body: %w", err)
-		}
-
-		logger.Error().Int("status_code", code).Bytes("response_body", respBytes).Msg("Unexpected response status code")
-
-		return nil, fmt.Errorf("unexpected response code %d with body: %s", code, string(respBytes))
+		return nil, fmt.Errorf("unexpected response code %d", code)
 	}
 
-	respBytes, err := io.ReadAll(resp.Body)
+	respBytes, err := httputil.ReadResponseBody(resp.Body)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to read paged items response body")
 		return nil, fmt.Errorf("read paged items response body: %w", err)
 	}
 

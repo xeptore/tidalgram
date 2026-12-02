@@ -43,15 +43,15 @@ func (c *Config) setDefaults() {
 
 func (c *Config) validate() error {
 	if err := c.Bot.validate(); nil != err {
-		return fmt.Errorf("bot config validation: %v", err)
+		return fmt.Errorf("bot config validation: %w", err)
 	}
 
 	if err := c.Tidal.validate(); nil != err {
-		return fmt.Errorf("tidal config validation: %v", err)
+		return fmt.Errorf("tidal config validation: %w", err)
 	}
 
 	if err := c.Telegram.validate(); nil != err {
-		return fmt.Errorf("telegram config validation: %v", err)
+		return fmt.Errorf("telegram config validation: %w", err)
 	}
 
 	return nil
@@ -167,7 +167,7 @@ func (b *Bot) validate() error {
 			return errors.New("creds_dir does not exist")
 		}
 
-		return fmt.Errorf("stat creds_dir: %v", err)
+		return fmt.Errorf("stat creds_dir: %w", err)
 	}
 	if !credsDir.IsDir() {
 		return errors.New("creds_dir must be a directory")
@@ -179,7 +179,7 @@ func (b *Bot) validate() error {
 			return errors.New("downloads_dir does not exist")
 		}
 
-		return fmt.Errorf("stat downloads_dir: %v", err)
+		return fmt.Errorf("stat downloads_dir: %w", err)
 	}
 	if !downloadsDir.IsDir() {
 		return errors.New("downloads_dir must be a directory")
@@ -205,7 +205,7 @@ func (b *Bot) validateAPI() error {
 	}
 
 	if err := b.Proxy.validate(); nil != err {
-		return fmt.Errorf("proxy config validation: %v", err)
+		return fmt.Errorf("proxy config validation: %w", err)
 	}
 
 	return nil
@@ -270,7 +270,7 @@ func (t *Tidal) validate() error {
 	}
 
 	if err := t.Downloader.validate(); nil != err {
-		return fmt.Errorf("downloader config validation: %v", err)
+		return fmt.Errorf("downloader config validation: %w", err)
 	}
 
 	return nil
@@ -295,11 +295,11 @@ func (d *Downloader) setDefaults() {
 
 func (d *Downloader) validate() error {
 	if err := d.Timeouts.validate(); nil != err {
-		return fmt.Errorf("timeouts config validation: %v", err)
+		return fmt.Errorf("timeouts config validation: %w", err)
 	}
 
 	if err := d.Concurrency.validate(); nil != err {
-		return fmt.Errorf("concurrency config validation: %v", err)
+		return fmt.Errorf("concurrency config validation: %w", err)
 	}
 
 	return nil
@@ -516,11 +516,11 @@ func (tg *Telegram) validateSession() error {
 	}
 
 	if err := tg.Storage.validate(); nil != err {
-		return fmt.Errorf("storage config validation: %v", err)
+		return fmt.Errorf("storage config validation: %w", err)
 	}
 
 	if err := tg.Proxy.validate(); nil != err {
-		return fmt.Errorf("proxy config validation: %v", err)
+		return fmt.Errorf("proxy config validation: %w", err)
 	}
 
 	return nil
@@ -597,12 +597,12 @@ type Duration struct {
 func (d *Duration) UnmarshalYAML(unmarshal func(any) error) error {
 	var s string
 	if err := unmarshal(&s); nil != err {
-		return fmt.Errorf("parse duration: %v", err)
+		return fmt.Errorf("parse duration: %w", err)
 	}
 
 	parsed, err := time.ParseDuration(s)
 	if nil != err {
-		return fmt.Errorf("parse duration: %v", err)
+		return fmt.Errorf("parse duration: %w", err)
 	}
 
 	d.Duration = parsed
@@ -668,7 +668,7 @@ func (u *Upload) validate() error {
 	}
 
 	if err := u.Peer.validate(); nil != err {
-		return fmt.Errorf("peer config validation: %v", err)
+		return fmt.Errorf("peer config validation: %w", err)
 	}
 
 	return nil

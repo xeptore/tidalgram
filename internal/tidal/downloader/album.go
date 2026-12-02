@@ -5,7 +5,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -42,7 +41,6 @@ func (d *Downloader) album(ctx context.Context, logger zerolog.Logger, id string
 	creds := d.auth.Credentials()
 	album, err := d.fetchAlbumMeta(
 		ctx,
-		logger,
 		creds.Token,
 		creds.CountryCode,
 		id,
@@ -53,7 +51,6 @@ func (d *Downloader) album(ctx context.Context, logger zerolog.Logger, id string
 
 	volumes, err := d.fetchAlbumVolumes(
 		ctx,
-		logger,
 		creds.Token,
 		creds.CountryCode,
 		id,
@@ -67,23 +64,19 @@ func (d *Downloader) album(ctx context.Context, logger zerolog.Logger, id string
 	if slices.ContainsFunc(volumes, func(tracks []AlbumTrackMeta) bool { return len(tracks) > 0 }) {
 		exists, statErr := albumFs.Cover.IsDownloaded()
 		if nil != statErr {
-			logger.Error().Err(statErr).Msg("Failed to check if track cover file exists")
-			return fmt.Errorf("check if track cover file exists: %v", statErr)
+			return fmt.Errorf("check if track cover file exists: %w", statErr)
 		}
 
 		if !exists {
 			coverBytes, err := d.fetchCover(
 				ctx,
-				logger,
-				creds.Token,
 				album.CoverID,
 			)
 			if nil != err {
 				return fmt.Errorf("get album cover: %w", err)
 			}
 			if err := albumFs.Cover.Write(coverBytes); nil != err {
-				logger.Error().Err(err).Msg("Failed to write album cover")
-				return fmt.Errorf("write album cover: %v", err)
+				return fmt.Errorf("write album cover: %w", err)
 			}
 		}
 	}
@@ -128,7 +121,6 @@ schedule:
 				return fs.SaveTrack(trackFs.Path, trackFs.InfoFile, func() (types.StoredAlbumTrack, error) {
 					trackLyrics, err := d.downloadTrackLyrics(
 						wgctx,
-						logger,
 						creds.Token,
 						creds.CountryCode,
 						track.ID,
@@ -205,8 +197,7 @@ schedule:
 		VolumeTrackIDs: albumVolumeTrackIDs,
 	}
 	if err := albumFs.InfoFile.Write(info); nil != err {
-		logger.Error().Err(err).Msg("Failed to write album info file")
-		return fmt.Errorf("write album info file: %v", err)
+		return fmt.Errorf("write album info file: %w", err)
 	}
 
 	return nil
@@ -214,7 +205,6 @@ schedule:
 
 func (d *Downloader) fetchAlbumVolumes(
 	ctx context.Context,
-	logger zerolog.Logger,
 	accessToken,
 	countryCode string,
 	id string,
@@ -256,7 +246,6 @@ func (d *Downloader) fetchAlbumVolumes(
 	}
 	if err := d.walkTrackPages(
 		ctx,
-		logger,
 		query,
 		visit,
 	); err != nil {
@@ -268,7 +257,6 @@ func (d *Downloader) fetchAlbumVolumes(
 
 func (d *Downloader) fetchAlbumMeta(
 	ctx context.Context,
-	logger zerolog.Logger,
 	accessToken string,
 	countryCode string,
 	id string,
@@ -280,7 +268,6 @@ func (d *Downloader) fetchAlbumMeta(
 		func() (*types.AlbumMeta, error) {
 			return d.downloadAlbumMeta(
 				ctx,
-				logger,
 				accessToken,
 				countryCode,
 				id,
@@ -296,21 +283,18 @@ func (d *Downloader) fetchAlbumMeta(
 
 func (d *Downloader) downloadAlbumMeta(
 	ctx context.Context,
-	logger zerolog.Logger,
 	accessToken string,
 	countryCode string,
 	id string,
 ) (m *types.AlbumMeta, err error) {
 	albumURL, err := url.JoinPath(fmt.Sprintf(albumAPIFormat, id))
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to join album base URL with album id")
-		return nil, fmt.Errorf("join album base url with album id: %v", err)
+		return nil, fmt.Errorf("join album base url with album id: %w", err)
 	}
 
 	reqURL, err := url.Parse(albumURL)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to parse album URL")
-		return nil, fmt.Errorf("parse album url: %v", err)
+		return nil, fmt.Errorf("parse album url: %w", err)
 	}
 
 	params := make(url.Values, 1)
@@ -324,7 +308,6 @@ func (d *Downloader) downloadAlbumMeta(
 		nil,
 	)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to create get album info request")
 		return nil, fmt.Errorf("create get album info request: %w", err)
 	}
 
@@ -332,38 +315,31 @@ func (d *Downloader) downloadAlbumMeta(
 	req.Header.Add("Accept", "application/json")
 
 	client := http.Client{ //nolint:exhaustruct_v5
-		Transport: d.transport,
-		Timeout:   time.Duration(d.conf.Timeouts.GetAlbumInfo) * time.Second,
+		Transport:     d.transport,
+		CheckRedirect: httputil.StopRedirect,
+		Timeout:       time.Duration(d.conf.Timeouts.GetAlbumInfo) * time.Second,
 	}
 	resp, err := client.Do(req)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to send get album info request")
 		return nil, fmt.Errorf("send get album info request: %w", err)
 	}
 	defer func() {
 		if closeErr := resp.Body.Close(); nil != closeErr {
-			logger.Error().Err(closeErr).Msg("Failed to close get album info response body")
-			err = errors.Join(err, fmt.Errorf("close get album info response body: %v", closeErr))
+			err = errors.Join(err, fmt.Errorf("close get album info response body: %w", closeErr))
 		}
 	}()
 
 	switch code := resp.StatusCode; code {
 	case http.StatusOK:
 	case http.StatusUnauthorized:
-		respBytes, err := io.ReadAll(resp.Body)
+		respBytes, err := httputil.ReadResponseBody(resp.Body)
 		if nil != err {
-			logger.Error().Err(err).Msg("Failed to read 401 response body")
 			return nil, fmt.Errorf("read 401 response body: %w", err)
 		}
 
 		expired, expiredErr := httputil.IsTokenExpiredResponse(respBytes)
 		if nil != expiredErr {
-			logger.Error().
-				Err(expiredErr).
-				Bytes("response_body", respBytes).
-				Msg("Failed to check if 401 response is token expired")
-
-			return nil, fmt.Errorf("check if 401 response is token expired: %v", expiredErr)
+			return nil, fmt.Errorf("check if 401 response is token expired: %w", expiredErr)
 		}
 
 		if expired {
@@ -372,62 +348,38 @@ func (d *Downloader) downloadAlbumMeta(
 
 		invalid, invalidErr := httputil.IsTokenInvalidResponse(respBytes)
 		if nil != invalidErr {
-			logger.Error().
-				Err(invalidErr).
-				Bytes("response_body", respBytes).
-				Msg("Failed to check if 401 response is token invalid")
-
-			return nil, fmt.Errorf("check if 401 response is token invalid: %v", invalidErr)
+			return nil, fmt.Errorf("check if 401 response is token invalid: %w", invalidErr)
 		}
 
 		if invalid {
 			return nil, auth.ErrUnauthorized
 		}
 
-		logger.Error().Bytes("response_body", respBytes).Msg("Unexpected 401 response")
-
-		return nil, fmt.Errorf("unexpected 401 response with body: %s", string(respBytes))
+		return nil, errors.New("unexpected 401 response")
 	case http.StatusTooManyRequests:
 		return nil, ErrTooManyRequests
 	case http.StatusForbidden:
-		respBytes, err := io.ReadAll(resp.Body)
+		respBytes, err := httputil.ReadResponseBody(resp.Body)
 		if nil != err {
-			logger.Error().Err(err).Msg("Failed to read 403 response body")
 			return nil, fmt.Errorf("read 403 response body: %w", err)
 		}
 
 		rateLimited, rateLimitedErr := httputil.IsTooManyErrorResponse(resp, respBytes)
 		if nil != rateLimitedErr {
-			logger.Error().
-				Err(rateLimitedErr).
-				Bytes("response_body", respBytes).
-				Msg("Failed to check if 403 response is too many requests")
-
-			return nil, fmt.Errorf("check if 403 response is too many requests: %v", rateLimitedErr)
+			return nil, fmt.Errorf("check if 403 response is too many requests: %w", rateLimitedErr)
 		}
 
 		if rateLimited {
 			return nil, ErrTooManyRequests
 		}
 
-		logger.Error().Bytes("response_body", respBytes).Msg("Unexpected 403 response")
-
-		return nil, fmt.Errorf("unexpected 403 response with body: %s", string(respBytes))
+		return nil, errors.New("unexpected 403 response")
 	default:
-		respBytes, err := io.ReadAll(resp.Body)
-		if nil != err {
-			logger.Error().Err(err).Int("status_code", code).Msg("Failed to read response body")
-			return nil, fmt.Errorf("read response body: %w", err)
-		}
-
-		logger.Error().Int("status_code", code).Bytes("response_body", respBytes).Msg("Unexpected response status code")
-
-		return nil, fmt.Errorf("unexpected response code %d with body: %s", code, string(respBytes))
+		return nil, fmt.Errorf("unexpected response code %d", code)
 	}
 
-	respBytes, err := io.ReadAll(resp.Body)
+	respBytes, err := httputil.ReadResponseBody(resp.Body)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to read album info 200 response body")
 		return nil, fmt.Errorf("read album info 200 response body: %w", err)
 	}
 
@@ -442,14 +394,12 @@ func (d *Downloader) downloadAlbumMeta(
 		TotalVolumes int    `json:"numberOfVolumes"`
 	}
 	if err := json.Unmarshal(respBytes, &respBody); nil != err {
-		logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to decode album info response")
 		return nil, fmt.Errorf("decode album info response: %w", err)
 	}
 
 	releaseDate, err := time.Parse("2006-01-02", respBody.ReleaseDate)
 	if nil != err {
-		logger.Error().Err(err).Str("release_date", respBody.ReleaseDate).Msg("Failed to parse album release date")
-		return nil, fmt.Errorf("parse album release date: %v", err)
+		return nil, fmt.Errorf("parse album release date: %w", err)
 	}
 
 	return &types.AlbumMeta{

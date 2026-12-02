@@ -33,7 +33,6 @@ func (p downloadsTrackProvider) TrackMeta(ctx context.Context, trackID string) (
 
 	info, err := p.dir.Track(trackID).InfoFile.Read()
 	if nil != err {
-		p.logger.Error().Err(err).Str("track_id", trackID).Msg("Failed to read track info file")
 		return types.StoredTrack{}, fmt.Errorf("read track info file: %w", err)
 	}
 
@@ -49,7 +48,6 @@ func (p downloadsTrackProvider) TrackAudio(ctx context.Context, trackID string) 
 
 	trackStat, err := os.Lstat(track.Path)
 	if nil != err {
-		p.logger.Error().Err(err).Str("track_id", trackID).Msg("Failed to stat track file")
 		return TrackAudio{}, fmt.Errorf("stat track file: %w", err)
 	}
 	if !trackStat.Mode().IsRegular() {
@@ -61,7 +59,6 @@ func (p downloadsTrackProvider) TrackAudio(ctx context.Context, trackID string) 
 
 	coverStat, err := os.Lstat(track.Cover.Path)
 	if nil != err {
-		p.logger.Error().Err(err).Str("track_id", trackID).Msg("Failed to stat track cover file")
 		return TrackAudio{}, fmt.Errorf("stat track cover file: %w", err)
 	}
 	if !coverStat.Mode().IsRegular() {

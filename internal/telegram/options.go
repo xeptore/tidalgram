@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"strconv"
 	"time"
@@ -35,12 +36,15 @@ func newClientOptions(
 				Password: conf.Proxy.Password,
 			}
 		}
-		socks5, _ := proxy.SOCKS5(
+		socks5, err := proxy.SOCKS5(
 			"tcp",
 			net.JoinHostPort(conf.Proxy.Host, strconv.Itoa(conf.Proxy.Port)),
 			proxyAuth,
 			proxy.Direct,
 		)
+		if err != nil {
+			return nil, fmt.Errorf("create socks5 proxy dialer: %w", err)
+		}
 		dc, ok := socks5.(proxy.ContextDialer)
 		if !ok {
 			return nil, errors.New("proxy does not support context dialing")

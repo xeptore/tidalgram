@@ -146,14 +146,9 @@ func NewTidalURLHandler(
 					return send(jobCtx, "🈲 Video links are not supported yet.")
 				}
 
-				msg := "❌ Failed to download " + link.Kind.String() + " `" + link.ID + "`. See logs for details."
-				if err := send(jobCtx, msg); err != nil {
-					return err
-				}
+				logger.Error().Err(err).Str("link_id", link.ID).Str("link_kind", link.Kind.String()).Msg("failed to download link")
 
-				logger.Error().Err(err).Msg("failed to download link")
-
-				return nil
+				return send(jobCtx, "❌ Failed to download "+link.Kind.String()+" `"+link.ID+"`. See logs for details.")
 			}
 
 			msg = "📤 Tidal " + link.Kind.String() + " `" + link.ID + "` downloaded. Uploading to Telegram..."
@@ -184,14 +179,13 @@ func NewTidalURLHandler(
 					return sendCancellationNotice(jobCtx, send, msg)
 				}
 
-				msg := "❌ Failed to upload to Telegram. See logs for details."
-				if err := send(jobCtx, msg); err != nil {
-					return err
-				}
+				logger.Error().
+					Err(err).
+					Str("link_id", link.ID).
+					Str("link_kind", link.Kind.String()).
+					Msg("failed to upload to Telegram")
 
-				logger.Error().Err(err).Msg("failed to upload to Telegram")
-
-				return nil
+				return send(jobCtx, "❌ Failed to upload to Telegram. See logs for details.")
 			}
 
 			msg = "✅ Tidal " + link.Kind.String() + " `" + link.ID + "` was successfully uploaded."
@@ -320,14 +314,9 @@ func NewTidalLoginCommandHandler(ctx context.Context, logger zerolog.Logger, td 
 				return sendCancellationNotice(ctx, send, msg)
 			}
 
-			msg := "❌ Failed to initiate login flow. Necessary information is logged."
-			if err := send(ctx, msg); nil != err {
-				return err
-			}
-
 			logger.Error().Err(err).Msg("failed to initiate login flow")
 
-			return nil
+			return send(ctx, "❌ Failed to initiate login flow. Necessary information is logged.")
 		}
 
 		defer func() {
@@ -364,14 +353,9 @@ func NewTidalLoginCommandHandler(ctx context.Context, logger zerolog.Logger, td 
 				return sendCancellationNotice(ctx, send, msg)
 			}
 
-			msg := "❌ Login wait failed due to unexpected error. See logs for details."
-			if err := send(ctx, msg); nil != err {
-				return err
-			}
-
 			logger.Error().Err(err).Msg("failed to login wait")
 
-			return nil
+			return send(ctx, "❌ Login wait failed due to unexpected error. See logs for details.")
 		}
 
 		msg = "✅ Login successful. You can now use the bot to download Tidal links."

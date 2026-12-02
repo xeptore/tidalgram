@@ -5,17 +5,15 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
-	"github.com/rs/zerolog"
-
 	"github.com/xeptore/tidalgram/internal/cache"
 	"github.com/xeptore/tidalgram/internal/httputil"
 	"github.com/xeptore/tidalgram/internal/tidal/auth"
+	"github.com/xeptore/tidalgram/internal/tidal/types"
 )
 
 //go:embed placeholder-cover.jpg
@@ -23,8 +21,6 @@ var placeholderCoverBytes []byte
 
 func (d *Downloader) fetchCover(
 	ctx context.Context,
-	logger zerolog.Logger,
-	accessToken string,
 	coverID string,
 ) (b []byte, err error) {
 	cachedCover, err := d.cache.Covers.Fetch(
@@ -38,8 +34,6 @@ func (d *Downloader) fetchCover(
 
 			return d.downloadCover(
 				ctx,
-				logger,
-				accessToken,
 				coverID,
 			)
 		},
@@ -53,16 +47,17 @@ func (d *Downloader) fetchCover(
 
 func (d *Downloader) downloadCover(
 	ctx context.Context,
-	logger zerolog.Logger,
-	accessToken string,
 	coverID string,
 ) ([]byte, error) {
+	if !types.ValidMediaID(coverID) {
+		return nil, errors.New("invalid TIDAL cover ID")
+	}
+
 	coverURL, err := url.JoinPath(
 		fmt.Sprintf(coverURLFormat, strings.ReplaceAll(coverID, "-", "/")),
 	)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to join cover base URL with cover filepath")
-		return nil, fmt.Errorf("join cover base url with cover filepath: %v", err)
+		return nil, fmt.Errorf("join cover base url with cover filepath: %w", err)
 	}
 
 	req, err := http.NewRequestWithContext(
@@ -72,45 +67,35 @@ func (d *Downloader) downloadCover(
 		nil,
 	)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to create get cover request")
 		return nil, fmt.Errorf("create get cover request: %w", err)
 	}
 
-	req.Header.Add("Authorization", "Bearer "+accessToken)
-
 	client := http.Client{ //nolint:exhaustruct_v5
-		Transport: d.transport,
-		Timeout:   time.Duration(d.conf.Timeouts.DownloadCover) * time.Second,
+		Transport:     d.transport,
+		CheckRedirect: httputil.StopRedirect,
+		Timeout:       time.Duration(d.conf.Timeouts.DownloadCover) * time.Second,
 	}
 	resp, err := client.Do(req)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to send download cover request")
 		return nil, fmt.Errorf("send download cover request: %w", err)
 	}
 	defer func() {
 		if closeErr := resp.Body.Close(); nil != closeErr {
-			logger.Error().Err(closeErr).Msg("Failed to close get track cover response body")
-			err = errors.Join(err, fmt.Errorf("close get track cover response body: %v", closeErr))
+			err = errors.Join(err, fmt.Errorf("close get track cover response body: %w", closeErr))
 		}
 	}()
 
 	switch code := resp.StatusCode; code {
 	case http.StatusOK:
 	case http.StatusUnauthorized:
-		respBytes, err := io.ReadAll(resp.Body)
+		respBytes, err := httputil.ReadResponseBody(resp.Body)
 		if nil != err {
-			logger.Error().Err(err).Msg("Failed to read 401 response body")
 			return nil, fmt.Errorf("read 401 response body: %w", err)
 		}
 
 		expired, expiredErr := httputil.IsTokenExpiredResponse(respBytes)
 		if nil != expiredErr {
-			logger.Error().
-				Err(expiredErr).
-				Bytes("response_body", respBytes).
-				Msg("Failed to check if 401 response is token expired")
-
-			return nil, fmt.Errorf("check if 401 response is token expired: %v", expiredErr)
+			return nil, fmt.Errorf("check if 401 response is token expired: %w", expiredErr)
 		}
 
 		if expired {
@@ -119,62 +104,38 @@ func (d *Downloader) downloadCover(
 
 		invalid, invalidErr := httputil.IsTokenInvalidResponse(respBytes)
 		if nil != invalidErr {
-			logger.Error().
-				Err(invalidErr).
-				Bytes("response_body", respBytes).
-				Msg("Failed to check if 401 response is token invalid")
-
-			return nil, fmt.Errorf("check if 401 response is token invalid: %v", invalidErr)
+			return nil, fmt.Errorf("check if 401 response is token invalid: %w", invalidErr)
 		}
 
 		if invalid {
 			return nil, auth.ErrUnauthorized
 		}
 
-		logger.Error().Bytes("response_body", respBytes).Msg("Unexpected 401 response")
-
-		return nil, fmt.Errorf("unexpected 401 response with body: %s", string(respBytes))
+		return nil, errors.New("unexpected 401 response")
 	case http.StatusTooManyRequests:
 		return nil, ErrTooManyRequests
 	case http.StatusForbidden:
-		respBytes, err := io.ReadAll(resp.Body)
+		respBytes, err := httputil.ReadResponseBody(resp.Body)
 		if nil != err {
-			logger.Error().Err(err).Msg("Failed to read 403 response body")
 			return nil, fmt.Errorf("read 403 response body: %w", err)
 		}
 
 		rateLimited, rateLimitedErr := httputil.IsTooManyErrorResponse(resp, respBytes)
 		if nil != rateLimitedErr {
-			logger.Error().
-				Err(rateLimitedErr).
-				Bytes("response_body", respBytes).
-				Msg("Failed to check if 403 response is too many requests")
-
-			return nil, fmt.Errorf("check if 403 response is too many requests: %v", rateLimitedErr)
+			return nil, fmt.Errorf("check if 403 response is too many requests: %w", rateLimitedErr)
 		}
 
 		if rateLimited {
 			return nil, ErrTooManyRequests
 		}
 
-		logger.Error().Bytes("response_body", respBytes).Msg("Unexpected 403 response")
-
-		return nil, fmt.Errorf("unexpected 403 response with body: %s", string(respBytes))
+		return nil, errors.New("unexpected 403 response")
 	default:
-		respBytes, err := io.ReadAll(resp.Body)
-		if nil != err {
-			logger.Error().Err(err).Int("status_code", code).Msg("Failed to read response body")
-			return nil, fmt.Errorf("read response body: %w", err)
-		}
-
-		logger.Error().Int("status_code", code).Bytes("response_body", respBytes).Msg("Unexpected response status code")
-
-		return nil, fmt.Errorf("unexpected status code %d with body: %s", code, string(respBytes))
+		return nil, fmt.Errorf("unexpected status code %d", code)
 	}
 
-	respBytes, err := io.ReadAll(resp.Body)
+	respBytes, err := httputil.ReadResponseBody(resp.Body)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to read response body")
 		return nil, fmt.Errorf("read response body: %w", err)
 	}
 

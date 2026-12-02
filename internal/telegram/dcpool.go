@@ -68,7 +68,7 @@ func (p *dcPool) Close() error {
 	}
 
 	if err := p.closePool(); nil != err {
-		return fmt.Errorf("close dc pool: %v", err)
+		return fmt.Errorf("close dc pool: %w", err)
 	}
 
 	return nil

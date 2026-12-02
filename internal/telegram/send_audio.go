@@ -48,14 +48,6 @@ func (u *Uploader) SendUploadedDocument(
 		Silent().
 		Media(ctx, media)
 	if nil != err {
-		if !IsFileReferenceError(err) && !isContextError(err) {
-			logger.Error().
-				Err(err).
-				Int64("telegram_document_id", uploaded.ID).
-				Int("telegram_message_id", uploaded.MessageID).
-				Msg("Failed to send cached Telegram document")
-		}
-
 		return fmt.Errorf("send cached telegram document: %w", err)
 	}
 
@@ -86,7 +78,6 @@ func (u *Uploader) UploadAndSend(
 
 	trackStat, err := os.Lstat(track.AudioPath)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to stat track file")
 		return UploadedDocument{}, fmt.Errorf("stat track file: %w", err)
 	}
 	if !trackStat.Mode().IsRegular() {
@@ -98,7 +89,6 @@ func (u *Uploader) UploadAndSend(
 
 	coverStat, err := os.Lstat(track.CoverPath)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to stat track cover file")
 		return UploadedDocument{}, fmt.Errorf("stat track cover file: %w", err)
 	}
 	if !coverStat.Mode().IsRegular() {
@@ -117,13 +107,11 @@ func (u *Uploader) UploadAndSend(
 
 	trackInputFile, err := u.newUploader().WithProgress(trackProgress).FromPath(ctx, track.AudioPath)
 	if nil != err {
-		logUnexpected(logger, err, "Failed to upload track file")
 		return UploadedDocument{}, fmt.Errorf("upload track file: %w", err)
 	}
 
 	coverInputFile, err := u.newUploader().WithProgress(coverProgress).FromPath(ctx, track.CoverPath)
 	if nil != err {
-		logUnexpected(logger, err, "Failed to upload track cover file")
 		return UploadedDocument{}, fmt.Errorf("upload track cover file: %w", err)
 	}
 
@@ -131,7 +119,6 @@ func (u *Uploader) UploadAndSend(
 
 	mime, err := mimetype.DetectFile(track.AudioPath)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to detect track mime")
 		return UploadedDocument{}, fmt.Errorf("detect mime: %w", err)
 	}
 
@@ -162,7 +149,6 @@ func (u *Uploader) UploadAndSend(
 		Silent().
 		Media(ctx, media)
 	if nil != err {
-		logUnexpected(logger, err, "Failed to send track message")
 		return UploadedDocument{}, fmt.Errorf("send message: %w", err)
 	}
 
@@ -178,10 +164,10 @@ func (u *Uploader) UploadAndSend(
 
 func (u *Uploader) RefreshUploadedDocument(
 	ctx context.Context,
-	logger zerolog.Logger,
+	_ zerolog.Logger,
 	uploaded UploadedDocument,
 ) (UploadedDocument, error) {
-	result, err := u.fetchUploadedMessage(ctx, logger, uploaded)
+	result, err := u.fetchUploadedMessage(ctx, uploaded)
 	if nil != err {
 		return UploadedDocument{}, err
 	}
@@ -196,7 +182,6 @@ func (u *Uploader) RefreshUploadedDocument(
 
 func (u *Uploader) fetchUploadedMessage(
 	ctx context.Context,
-	logger zerolog.Logger,
 	uploaded UploadedDocument,
 ) (tg.MessagesMessagesClass, error) {
 	ids := []tg.InputMessageClass{
@@ -213,16 +198,14 @@ func (u *Uploader) fetchUploadedMessage(
 			ID: ids,
 		})
 		if nil != err {
-			logMessageLoadError(logger, err, uploaded)
-			return nil, fmt.Errorf("get channel message: %w", err)
+			return nil, fmt.Errorf("get channel message %d: %w", uploaded.MessageID, err)
 		}
 
 		return result, nil
 	case PeerKindUser, PeerKindChat:
 		result, err := u.client.MessagesGetMessages(ctx, ids)
 		if nil != err {
-			logMessageLoadError(logger, err, uploaded)
-			return nil, fmt.Errorf("get message: %w", err)
+			return nil, fmt.Errorf("get message %d: %w", uploaded.MessageID, err)
 		}
 
 		return result, nil
@@ -230,30 +213,6 @@ func (u *Uploader) fetchUploadedMessage(
 	}
 
 	return nil, fmt.Errorf("unsupported telegram peer kind %d", uploaded.Peer.Kind)
-}
-
-func logUnexpected(logger zerolog.Logger, err error, msg string) {
-	if isContextError(err) {
-		return
-	}
-
-	logger.Error().Err(err).Msg(msg)
-}
-
-func logMessageLoadError(logger zerolog.Logger, err error, uploaded UploadedDocument) {
-	if IsMessageNotAccessible(err) || isContextError(err) {
-		return
-	}
-
-	logger.Error().
-		Err(err).
-		Int64("telegram_document_id", uploaded.ID).
-		Int("telegram_message_id", uploaded.MessageID).
-		Msg("Failed to load Telegram message for document refresh")
-}
-
-func isContextError(err error) bool {
-	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 func trackCaption(track TrackUpload, signature string) []message.StyledTextOption {

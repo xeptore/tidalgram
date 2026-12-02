@@ -167,7 +167,6 @@ func (u *Uploader) sendAlbumTracks(
 
 	if err := u.prepareAlbumSlots(
 		ctx,
-		logger,
 		slots,
 		sharedCover,
 	); nil != err {
@@ -192,7 +191,6 @@ func (u *Uploader) sendAlbumTracks(
 
 func (u *Uploader) prepareAlbumSlots(
 	ctx context.Context,
-	logger zerolog.Logger,
 	slots []albumSlot,
 	sharedCover tg.InputFileClass,
 ) error {
@@ -216,7 +214,6 @@ func (u *Uploader) prepareAlbumSlots(
 
 			media, err := u.freshAlbumMedia(
 				wgctx,
-				logger,
 				&slots[i],
 				sharedCover,
 			)
@@ -250,7 +247,6 @@ func (u *Uploader) dispatchAlbum(
 	updates, err := u.sendAlbumSlots(ctx, slots)
 	if nil != err {
 		if !IsFileReferenceError(err) || !albumUsesCachedDocument(slots) {
-			logUnexpected(logger, err, "Failed to send album")
 			return err
 		}
 
@@ -309,7 +305,6 @@ func (u *Uploader) refreshAlbumSlots(
 
 			media, err := u.freshAlbumMedia(
 				ctx,
-				logger,
 				&slots[i],
 				sharedCover,
 			)
@@ -388,16 +383,12 @@ func (u *Uploader) sendAlbumSlots(ctx context.Context, slots []albumSlot) (tg.Up
 
 func (u *Uploader) freshAlbumMedia(
 	ctx context.Context,
-	logger zerolog.Logger,
 	slot *albumSlot,
 	sharedCover tg.InputFileClass,
 ) (message.MultiMediaOption, error) {
-	trackLogger := logger.With().Int("index", slot.index).Str("track_id", slot.track.id).Logger()
-
 	trackInput, err := u.newUploader().WithProgress(slot.track.trackProgress).FromPath(ctx, slot.track.audioPath)
 	if nil != err {
-		logUnexpected(trackLogger, err, "Failed to upload track file")
-		return nil, fmt.Errorf("upload track file: %w", err)
+		return nil, fmt.Errorf("upload album track %s: %w", slot.track.id, err)
 	}
 
 	coverInput := sharedCover
@@ -408,14 +399,12 @@ func (u *Uploader) freshAlbumMedia(
 
 		coverInput, err = u.newUploader().WithProgress(slot.track.coverProgress).FromPath(ctx, slot.track.coverPath)
 		if nil != err {
-			logUnexpected(trackLogger, err, "Failed to upload track cover file")
-			return nil, fmt.Errorf("upload track cover file: %w", err)
+			return nil, fmt.Errorf("upload cover for album track %s: %w", slot.track.id, err)
 		}
 	}
 
 	mime, err := mimetype.DetectFile(slot.track.audioPath)
 	if nil != err {
-		trackLogger.Error().Err(err).Msg("Failed to detect track mime")
 		return nil, fmt.Errorf("detect mime: %w", err)
 	}
 

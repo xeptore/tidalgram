@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -89,7 +90,7 @@ func New(ctx context.Context, logger zerolog.Logger, conf config.Bot) (*Bot, err
 			return ext.DispatcherActionNoop
 		},
 		Panic: func(_ *gotgbot.Bot, _ *ext.Context, r any) {
-			logger.Error().Any("panic", r).Msg("Panic occurred while handling update")
+			logger.Error().Any("panic", r).Bytes("panic_stack", debug.Stack()).Msg("Panic occurred while handling update")
 		},
 		MaxRoutines: 10,
 	})
@@ -166,11 +167,17 @@ func (b *Bot) Start(ctx context.Context) error {
 	sendOpts := &gotgbot.SendMessageOpts{ //nolint:exhaustruct_v5
 		ParseMode: gotgbot.ParseModeMarkdownV2,
 	}
-	compiledAt, _ := time.Parse(time.RFC3339, buildinfo.CompileTime)
+	compiledAt, err := time.Parse(time.RFC3339, buildinfo.CompileTime)
+	compileTime := "unknown"
+	if err != nil {
+		b.logger.Warn().Err(err).Msg("invalid build timestamp")
+	} else {
+		compileTime = compiledAt.UTC().Format("2006/01/02 15:04:05") + " UTC"
+	}
 	versionInfo := strings.Join(
 		[]string{
 			"> 🏷️ Version: `" + buildinfo.Version + "`",
-			"> 🕒 Compiled At: `" + compiledAt.Format("2006/01/02 15:04:05") + " UTC`",
+			"> 🕒 Compiled At: `" + compileTime + "`",
 		},
 		"\n",
 	)
@@ -196,7 +203,6 @@ func (b *Bot) Start(ctx context.Context) error {
 	}
 
 	if _, err := b.bot.DeleteMyCommandsWithContext(ctx, nil); nil != err {
-		b.logger.Error().Err(err).Msg("delete bot commands")
 		return fmt.Errorf("delete bot commands: %w", err)
 	}
 
@@ -223,7 +229,6 @@ func (b *Bot) Start(ctx context.Context) error {
 		},
 	}
 	if _, err := b.bot.SetMyCommandsWithContext(ctx, commands, nil); nil != err {
-		b.logger.Error().Err(err).Msg("set bot commands")
 		return fmt.Errorf("set bot commands: %w", err)
 	}
 
@@ -237,7 +242,7 @@ func (b *Bot) Start(ctx context.Context) error {
 	}
 
 	if err := b.updater.StartPolling(b.bot, &pollOpts); nil != err {
-		return fmt.Errorf("start polling: %v", err)
+		return fmt.Errorf("start polling: %w", err)
 	}
 
 	return nil
@@ -245,7 +250,7 @@ func (b *Bot) Start(ctx context.Context) error {
 
 func (b *Bot) Stop(ctx context.Context) error {
 	if err := b.updater.Stop(); nil != err {
-		return fmt.Errorf("bot stop updater: %v", err)
+		return fmt.Errorf("bot stop updater: %w", err)
 	}
 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), botNotificationTimeout)
@@ -462,7 +467,10 @@ func extractMessageLinks(msg *gotgbot.Message) []types.Link {
 			continue
 		}
 
-		link := tidal.MustParseLink(msgURL)
+		link, err := tidal.ParseLink(msgURL)
+		if err != nil {
+			continue
+		}
 		out = append(out, link)
 	}
 

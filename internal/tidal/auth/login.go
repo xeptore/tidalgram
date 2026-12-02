@@ -7,7 +7,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"net/url"
@@ -16,7 +15,6 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/xeptore/tidalgram/internal/httputil"
-	"github.com/xeptore/tidalgram/internal/must"
 )
 
 type LoginLink struct {
@@ -106,8 +104,7 @@ func (a *Auth) issueAuthorizationRequest(
 	ctx context.Context,
 	logger zerolog.Logger,
 ) (out *authorizationResponse, err error) {
-	reqURL, err := url.JoinPath(baseURL, "/device_authorization")
-	must.Be(nil == err, "device authorization URL must be a valid URL")
+	const reqURL = baseURL + "/device_authorization"
 
 	reqParams := make(url.Values, 2)
 	reqParams.Add("client_id", clientID)
@@ -121,7 +118,6 @@ func (a *Auth) issueAuthorizationRequest(
 		bytes.NewBufferString(reqParamsStr),
 	)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to create device authorization request")
 		return nil, fmt.Errorf("create device authorization request %s: %w", reqURL, err)
 	}
 
@@ -135,34 +131,25 @@ func (a *Auth) issueAuthorizationRequest(
 	}
 	resp, err := client.Do(req)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to issue device authorization request")
 		return nil, fmt.Errorf("issue device authorization request: %w", err)
 	}
 	defer func() {
 		if closeErr := resp.Body.Close(); nil != closeErr {
-			err = errors.Join(err, fmt.Errorf("close response body: %v", closeErr))
+			err = errors.Join(err, fmt.Errorf("close response body: %w", closeErr))
 		}
 	}()
 
 	if resp.StatusCode != http.StatusOK {
-		respBytes, err := io.ReadAll(resp.Body)
-		if nil != err {
-			logger.Error().Err(err).Int("status_code", resp.StatusCode).Msg("Failed to read response body")
-			return nil, fmt.Errorf("read response body: %w", err)
-		}
-
 		logger.
 			Error().
 			Int("status_code", resp.StatusCode).
-			Bytes("response_body", respBytes).
 			Msg("Unexpected status code from device authorization request")
 
-		return nil, fmt.Errorf("unexpected status code %d with body: %s", resp.StatusCode, string(respBytes))
+		return nil, fmt.Errorf("unexpected status code %d", resp.StatusCode)
 	}
 
 	respBytes, err := httputil.ReadResponseBody(resp.Body)
 	if nil != err {
-		logger.Error().Err(err).Int("status_code", resp.StatusCode).Msg("Failed to read response body")
 		return nil, fmt.Errorf("read response body: %w", err)
 	}
 
@@ -174,7 +161,6 @@ func (a *Auth) issueAuthorizationRequest(
 		Interval        int    `json:"interval"`
 	}
 	if err := json.Unmarshal(respBytes, &respBody); nil != err {
-		logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to decode 200 response body")
 		return nil, fmt.Errorf("decode 200 response body: %w", err)
 	}
 
@@ -201,8 +187,7 @@ func (a *Auth) issueAuthorizationRequest(
 func (a *Auth) poll(ctx context.Context, logger zerolog.Logger, r *authorizationResponse) (*Credentials, error) {
 	reqURL, err := url.JoinPath(baseURL, "/token")
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to join token URL")
-		return nil, fmt.Errorf("join token url: %v", err)
+		return nil, fmt.Errorf("join token url: %w", err)
 	}
 
 	reqParams := make(url.Values, 4)
@@ -219,7 +204,6 @@ func (a *Auth) poll(ctx context.Context, logger zerolog.Logger, r *authorization
 		bytes.NewBufferString(reqParamsStr),
 	)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to create token request")
 		return nil, fmt.Errorf("create token request %s: %w", reqURL, err)
 	}
 
@@ -237,13 +221,11 @@ func (a *Auth) poll(ctx context.Context, logger zerolog.Logger, r *authorization
 	}
 	resp, err := client.Do(req)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to issue token request")
 		return nil, fmt.Errorf("issue token request: %w", err)
 	}
 	defer func() {
 		if closeErr := resp.Body.Close(); nil != closeErr {
-			logger.Error().Err(closeErr).Msg("Failed to close response body")
-			err = errors.Join(err, fmt.Errorf("close response body: %v", closeErr))
+			err = errors.Join(err, fmt.Errorf("close response body: %w", closeErr))
 		}
 	}()
 
@@ -252,7 +234,6 @@ func (a *Auth) poll(ctx context.Context, logger zerolog.Logger, r *authorization
 	case http.StatusBadRequest:
 		respBytes, err := httputil.ReadResponseBody(resp.Body)
 		if nil != err {
-			logger.Error().Err(err).Msg("Failed to read 400 response body")
 			return nil, fmt.Errorf("read 400 response body: %w", err)
 		}
 
@@ -263,7 +244,6 @@ func (a *Auth) poll(ctx context.Context, logger zerolog.Logger, r *authorization
 			ErrorDescription string `json:"error_description"`
 		}
 		if err := json.Unmarshal(respBytes, &respBody); nil != err {
-			logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to decode 400 response body")
 			return nil, fmt.Errorf("decode 400 response body: %w", err)
 		}
 
@@ -277,28 +257,16 @@ func (a *Auth) poll(ctx context.Context, logger zerolog.Logger, r *authorization
 		logger.
 			Error().
 			Int("status", respBody.Status).
-			Str("error", respBody.Error).
 			Int("sub_status", respBody.SubStatus).
-			Str("error_description", respBody.ErrorDescription).
-			Bytes("response_body", respBytes).
 			Msg("Unexpected 400 response")
 
-		return nil, fmt.Errorf("unexpected 400 response with body: %s", string(respBytes))
+		return nil, errors.New("unexpected 400 response")
 	default:
-		respBytes, err := io.ReadAll(resp.Body)
-		if nil != err {
-			logger.Error().Err(err).Int("status_code", code).Msg("Failed to read response body")
-			return nil, fmt.Errorf("read response body: %w", err)
-		}
-
-		logger.Error().Int("status_code", code).Bytes("response_body", respBytes).Msg("Unexpected response status code")
-
-		return nil, fmt.Errorf("unexpected status code %d with body: %s", code, string(respBytes))
+		return nil, fmt.Errorf("unexpected status code %d", code)
 	}
 
 	respBytes, err := httputil.ReadResponseBody(resp.Body)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to read response body")
 		return nil, fmt.Errorf("read response body: %w", err)
 	}
 
@@ -307,7 +275,6 @@ func (a *Auth) poll(ctx context.Context, logger zerolog.Logger, r *authorization
 		RefreshToken string `json:"refresh_token"`
 	}
 	if err := json.Unmarshal(respBytes, &respBody); nil != err {
-		logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to decode 200 response body")
 		return nil, fmt.Errorf("decode 200 response body: %w", err)
 	}
 
@@ -341,7 +308,6 @@ func (a *Auth) fetchMe(ctx context.Context, logger zerolog.Logger, token string)
 		nil,
 	)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to create me request")
 		return nil, fmt.Errorf("create me request %s: %w", meURL, err)
 	}
 
@@ -355,35 +321,25 @@ func (a *Auth) fetchMe(ctx context.Context, logger zerolog.Logger, token string)
 	}
 	resp, err := client.Do(req)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to send me request")
 		return nil, fmt.Errorf("send me request: %w", err)
 	}
 	defer func() {
 		if closeErr := resp.Body.Close(); nil != closeErr {
-			logger.Error().Err(closeErr).Msg("Failed to close me response body")
-			err = errors.Join(err, fmt.Errorf("close me response body: %v", closeErr))
+			err = errors.Join(err, fmt.Errorf("close me response body: %w", closeErr))
 		}
 	}()
 
 	if resp.StatusCode != http.StatusOK {
-		respBytes, err := io.ReadAll(resp.Body)
-		if nil != err {
-			logger.Error().Err(err).Int("status_code", resp.StatusCode).Msg("Failed to read response body")
-			return nil, fmt.Errorf("read response body: %w", err)
-		}
-
 		logger.
 			Error().
 			Int("status_code", resp.StatusCode).
-			Bytes("response_body", respBytes).
 			Msg("Unexpected response status code")
 
-		return nil, fmt.Errorf("unexpected status code %d with body: %s", resp.StatusCode, string(respBytes))
+		return nil, fmt.Errorf("unexpected status code %d", resp.StatusCode)
 	}
 
 	respBytes, err := httputil.ReadResponseBody(resp.Body)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to read response body")
 		return nil, fmt.Errorf("read response body: %w", err)
 	}
 
@@ -391,7 +347,6 @@ func (a *Auth) fetchMe(ctx context.Context, logger zerolog.Logger, token string)
 		CountryCode string `json:"countryCode"`
 	}
 	if err := json.Unmarshal(respBytes, &respBody); nil != err {
-		logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to decode 200 response body")
 		return nil, fmt.Errorf("decode 200 response body: %w", err)
 	}
 

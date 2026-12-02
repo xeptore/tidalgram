@@ -15,7 +15,6 @@ import (
 	"github.com/xeptore/tidalgram/internal/cache"
 	"github.com/xeptore/tidalgram/internal/config"
 	"github.com/xeptore/tidalgram/internal/httputil"
-	"github.com/xeptore/tidalgram/internal/must"
 	"github.com/xeptore/tidalgram/internal/tidal/auth"
 	"github.com/xeptore/tidalgram/internal/tidal/downloader"
 	"github.com/xeptore/tidalgram/internal/tidal/fs"
@@ -37,7 +36,7 @@ func New(logger zerolog.Logger, credsDir, dlDir string, conf config.Tidal) (*Cli
 
 	a, err := auth.New(logger, credsDir, transport)
 	if nil != err {
-		return nil, fmt.Errorf("create auth: %v", err)
+		return nil, fmt.Errorf("create auth: %w", err)
 	}
 
 	var (
@@ -189,9 +188,11 @@ func NormalizePathParts(path string) []string {
 	return result
 }
 
-func MustParseLink(l string) types.Link {
+func ParseLink(l string) (types.Link, error) {
 	u, err := url.Parse(l)
-	must.NilErr(err)
+	if err != nil {
+		return types.Link{}, fmt.Errorf("parse tidal link: %w", err)
+	}
 
 	var (
 		id   string
@@ -201,7 +202,7 @@ func MustParseLink(l string) types.Link {
 	pathParts := NormalizePathParts(u.Path)
 
 	if len(pathParts) < 2 {
-		panic(fmt.Sprintf("unexpected link format: not enough path parts in %q", l))
+		return types.Link{}, errors.New("tidal link is missing a media id")
 	}
 
 	id = pathParts[1]
@@ -222,10 +223,10 @@ func MustParseLink(l string) types.Link {
 	case "video":
 		kind = types.LinkKindVideo
 	default:
-		panic("unexpected link media type: " + k)
+		return types.Link{}, fmt.Errorf("unexpected tidal link media type: %q", k)
 	}
 
-	return types.Link{Kind: kind, ID: id}
+	return types.Link{Kind: kind, ID: id}, nil
 }
 
 func (c *Client) downloadLink(ctx context.Context, logger zerolog.Logger, link types.Link) error {

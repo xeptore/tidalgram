@@ -5,7 +5,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"time"
@@ -24,7 +23,6 @@ func (d *Downloader) playlist(ctx context.Context, logger zerolog.Logger, id str
 	creds := d.auth.Credentials()
 	playlist, err := d.fetchPlaylistMeta(
 		ctx,
-		logger,
 		creds.Token,
 		creds.CountryCode,
 		id,
@@ -35,7 +33,6 @@ func (d *Downloader) playlist(ctx context.Context, logger zerolog.Logger, id str
 
 	tracks, err := d.fetchPlaylistTracks(
 		ctx,
-		logger,
 		creds.Token,
 		creds.CountryCode,
 		id,
@@ -73,23 +70,19 @@ func (d *Downloader) playlist(ctx context.Context, logger zerolog.Logger, id str
 
 			exists, statErr := trackFs.Cover.IsDownloaded()
 			if nil != statErr {
-				logger.Error().Err(statErr).Msg("Failed to check if track cover exists")
-				return fmt.Errorf("check if track cover exists: %v", statErr)
+				return fmt.Errorf("check if track cover exists: %w", statErr)
 			}
 
 			if !exists {
 				coverBytes, err := d.fetchCover(
 					wgctx,
-					logger,
-					creds.Token,
 					track.CoverID,
 				)
 				if nil != err {
 					return fmt.Errorf("get track cover: %w", err)
 				}
 				if err := trackFs.Cover.Write(coverBytes); nil != err {
-					logger.Error().Err(err).Msg("Failed to write track cover")
-					return fmt.Errorf("write track cover: %v", err)
+					return fmt.Errorf("write track cover: %w", err)
 				}
 			}
 
@@ -107,7 +100,6 @@ func (d *Downloader) playlist(ctx context.Context, logger zerolog.Logger, id str
 
 				trackCredits, err := d.fetchTrackCredits(
 					wgctx,
-					logger,
 					creds.Token,
 					track.ID,
 				)
@@ -117,7 +109,6 @@ func (d *Downloader) playlist(ctx context.Context, logger zerolog.Logger, id str
 
 				trackLyrics, err := d.downloadTrackLyrics(
 					wgctx,
-					logger,
 					creds.Token,
 					creds.CountryCode,
 					track.ID,
@@ -128,7 +119,6 @@ func (d *Downloader) playlist(ctx context.Context, logger zerolog.Logger, id str
 
 				album, err := d.fetchAlbumMeta(
 					wgctx,
-					logger,
 					creds.Token,
 					creds.CountryCode,
 					track.AlbumID,
@@ -199,8 +189,7 @@ func (d *Downloader) playlist(ctx context.Context, logger zerolog.Logger, id str
 		TrackIDs: lo.Map(tracks, func(t ListTrackMeta, _ int) string { return t.ID }),
 	}
 	if err := playlistFs.InfoFile.Write(info); nil != err {
-		logger.Error().Err(err).Msg("Failed to write playlist info file")
-		return fmt.Errorf("write playlist info file: %v", err)
+		return fmt.Errorf("write playlist info file: %w", err)
 	}
 
 	return nil
@@ -208,21 +197,18 @@ func (d *Downloader) playlist(ctx context.Context, logger zerolog.Logger, id str
 
 func (d *Downloader) fetchPlaylistMeta(
 	ctx context.Context,
-	logger zerolog.Logger,
 	accessToken string,
 	countryCode string,
 	id string,
 ) (m *PlaylistMeta, err error) {
 	playlistURL, err := url.JoinPath(fmt.Sprintf(playlistAPIFormat, id))
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to join playlist base URL with playlist id")
-		return nil, fmt.Errorf("join playlist base url with playlist id: %v", err)
+		return nil, fmt.Errorf("join playlist base url with playlist id: %w", err)
 	}
 
 	reqURL, err := url.Parse(playlistURL)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to parse playlist URL")
-		return nil, fmt.Errorf("parse playlist url: %v", err)
+		return nil, fmt.Errorf("parse playlist url: %w", err)
 	}
 
 	queryParams := make(url.Values, 1)
@@ -236,7 +222,6 @@ func (d *Downloader) fetchPlaylistMeta(
 		nil,
 	)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to create get playlist info request")
 		return nil, fmt.Errorf("create get playlist info request: %w", err)
 	}
 
@@ -244,38 +229,31 @@ func (d *Downloader) fetchPlaylistMeta(
 	req.Header.Add("Authorization", "Bearer "+accessToken)
 
 	client := http.Client{ //nolint:exhaustruct_v5
-		Transport: d.transport,
-		Timeout:   time.Duration(d.conf.Timeouts.GetPlaylistInfo) * time.Second,
+		Transport:     d.transport,
+		CheckRedirect: httputil.StopRedirect,
+		Timeout:       time.Duration(d.conf.Timeouts.GetPlaylistInfo) * time.Second,
 	}
 	resp, err := client.Do(req)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to send get playlist info request")
 		return nil, fmt.Errorf("send get playlist info request: %w", err)
 	}
 	defer func() {
 		if closeErr := resp.Body.Close(); nil != closeErr {
-			logger.Error().Err(closeErr).Msg("Failed to close get playlist info response body")
-			err = errors.Join(err, fmt.Errorf("close get playlist info response body: %v", closeErr))
+			err = errors.Join(err, fmt.Errorf("close get playlist info response body: %w", closeErr))
 		}
 	}()
 
 	switch code := resp.StatusCode; code {
 	case http.StatusOK:
 	case http.StatusUnauthorized:
-		respBytes, err := io.ReadAll(resp.Body)
+		respBytes, err := httputil.ReadResponseBody(resp.Body)
 		if nil != err {
-			logger.Error().Err(err).Msg("Failed to read 401 response body")
 			return nil, fmt.Errorf("read 401 response body: %w", err)
 		}
 
 		expired, expiredErr := httputil.IsTokenExpiredResponse(respBytes)
 		if nil != expiredErr {
-			logger.Error().
-				Err(expiredErr).
-				Bytes("response_body", respBytes).
-				Msg("Failed to check if 401 response is token expired")
-
-			return nil, fmt.Errorf("check if 401 response is token expired: %v", expiredErr)
+			return nil, fmt.Errorf("check if 401 response is token expired: %w", expiredErr)
 		}
 
 		if expired {
@@ -284,61 +262,37 @@ func (d *Downloader) fetchPlaylistMeta(
 
 		invalid, invalidErr := httputil.IsTokenInvalidResponse(respBytes)
 		if nil != invalidErr {
-			logger.Error().
-				Err(invalidErr).
-				Bytes("response_body", respBytes).
-				Msg("Failed to check if 401 response is token invalid")
-
-			return nil, fmt.Errorf("check if 401 response is token invalid: %v", invalidErr)
+			return nil, fmt.Errorf("check if 401 response is token invalid: %w", invalidErr)
 		}
 
 		if invalid {
 			return nil, auth.ErrUnauthorized
 		}
 
-		logger.Error().Bytes("response_body", respBytes).Msg("Unexpected 401 response")
-
-		return nil, fmt.Errorf("unexpected 401 response with body: %s", string(respBytes))
+		return nil, errors.New("unexpected 401 response")
 	case http.StatusTooManyRequests:
 		return nil, ErrTooManyRequests
 	case http.StatusForbidden:
-		respBytes, err := io.ReadAll(resp.Body)
+		respBytes, err := httputil.ReadResponseBody(resp.Body)
 		if nil != err {
-			logger.Error().Err(err).Msg("Failed to read 403 response body")
 			return nil, fmt.Errorf("read 403 response body: %w", err)
 		}
 		rateLimited, rateLimitedErr := httputil.IsTooManyErrorResponse(resp, respBytes)
 		if nil != rateLimitedErr {
-			logger.Error().
-				Err(rateLimitedErr).
-				Bytes("response_body", respBytes).
-				Msg("Failed to check if 403 response is too many requests")
-
-			return nil, fmt.Errorf("check if 403 response is too many requests: %v", rateLimitedErr)
+			return nil, fmt.Errorf("check if 403 response is too many requests: %w", rateLimitedErr)
 		}
 
 		if rateLimited {
 			return nil, ErrTooManyRequests
 		}
 
-		logger.Error().Bytes("response_body", respBytes).Msg("Unexpected 403 response")
-
-		return nil, fmt.Errorf("unexpected 403 response with body: %s", string(respBytes))
+		return nil, errors.New("unexpected 403 response")
 	default:
-		respBytes, err := io.ReadAll(resp.Body)
-		if nil != err {
-			logger.Error().Err(err).Int("status_code", code).Msg("Failed to read response body")
-			return nil, fmt.Errorf("read response body: %w", err)
-		}
-
-		logger.Error().Int("status_code", code).Bytes("response_body", respBytes).Msg("Unexpected response status code")
-
-		return nil, fmt.Errorf("unexpected status code %d with body: %s", code, string(respBytes))
+		return nil, fmt.Errorf("unexpected status code %d", code)
 	}
 
-	respBytes, err := io.ReadAll(resp.Body)
+	respBytes, err := httputil.ReadResponseBody(resp.Body)
 	if nil != err {
-		logger.Error().Err(err).Msg("Failed to read 200 response body")
 		return nil, fmt.Errorf("read 200 response body: %w", err)
 	}
 
@@ -348,21 +302,18 @@ func (d *Downloader) fetchPlaylistMeta(
 		LastUpdated string `json:"lastUpdated"`
 	}
 	if err := json.Unmarshal(respBytes, &respBody); nil != err {
-		logger.Error().Err(err).Bytes("response_body", respBytes).Msg("Failed to decode 200 response body")
 		return nil, fmt.Errorf("decode 200 response body: %w", err)
 	}
 
 	const dateLayout = "2006-01-02T15:04:05.000-0700"
 	createdAt, err := time.Parse(dateLayout, respBody.Created)
 	if nil != err {
-		logger.Error().Err(err).Str("created", respBody.Created).Msg("Failed to parse playlist created date")
-		return nil, fmt.Errorf("parse playlist created date: %v", err)
+		return nil, fmt.Errorf("parse playlist created date: %w", err)
 	}
 
 	lastUpdatedAt, err := time.Parse(dateLayout, respBody.LastUpdated)
 	if nil != err {
-		logger.Error().Err(err).Str("last_updated", respBody.LastUpdated).Msg("Failed to parse playlist last updated date")
-		return nil, fmt.Errorf("parse playlist last updated date: %v", err)
+		return nil, fmt.Errorf("parse playlist last updated date: %w", err)
 	}
 
 	return &PlaylistMeta{
@@ -380,7 +331,6 @@ type PlaylistMeta struct {
 
 func (d *Downloader) fetchPlaylistTracks(
 	ctx context.Context,
-	logger zerolog.Logger,
 	accessToken string,
 	countryCode string,
 	id string,
@@ -399,7 +349,6 @@ func (d *Downloader) fetchPlaylistTracks(
 	}
 	if err := d.walkTrackPages(
 		ctx,
-		logger,
 		query,
 		visit,
 	); err != nil {

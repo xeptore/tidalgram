@@ -6,8 +6,6 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-
-	"github.com/rs/zerolog"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -42,7 +40,6 @@ func TestAlbumVolumesPreserveEmptyVolumesAcrossFilteredPages(t *testing.T) {
 	}
 	volumes, err := d.fetchAlbumVolumes(
 		t.Context(),
-		zerolog.Nop(),
 		"token",
 		"DE",
 		"123",

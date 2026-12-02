@@ -91,7 +91,7 @@ func (g *connectionGate) IsBlocked() bool {
 }
 
 func IsTransportFlood(err error) bool {
-	var protocolErr codec.ProtocolErr
+	protocolErr, ok := errors.AsType[codec.ProtocolErr](err)
 
-	return errors.As(err, &protocolErr) && protocolErr.Code == codec.CodeTransportFlood
+	return ok && protocolErr.Code == codec.CodeTransportFlood
 }
