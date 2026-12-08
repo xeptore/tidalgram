@@ -8,7 +8,7 @@ require (
 	github.com/cenkalti/backoff/v4 v4.3.0
 	github.com/gabriel-vasile/mimetype v1.4.16
 	github.com/gotd/contrib v0.26.0
-	github.com/gotd/td v0.167.3
+	github.com/gotd/td v0.170.0
 	github.com/jedib0t/go-pretty/v6 v6.9.4
 	github.com/joho/godotenv v1.5.1
 	github.com/karlseguin/ccache/v3 v3.0.8
