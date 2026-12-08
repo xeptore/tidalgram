@@ -43,7 +43,12 @@ type TrackMeta struct {
 	VolumeNumber int
 }
 
-func (d *Downloader) track(ctx context.Context, logger zerolog.Logger, id string) (err error) {
+func (d *Downloader) track(
+	ctx context.Context,
+	logger zerolog.Logger,
+	id string,
+	onStart func(string) error,
+) (err error) {
 	creds := d.auth.Credentials()
 	track, err := d.fetchTrackMeta(
 		ctx,
@@ -53,6 +58,9 @@ func (d *Downloader) track(ctx context.Context, logger zerolog.Logger, id string
 	)
 	if nil != err {
 		return fmt.Errorf("get track meta: %w", err)
+	}
+	if err := onStart(track.Title); err != nil {
+		return fmt.Errorf("report download start: %w", err)
 	}
 
 	trackFs := d.dir.Track(id)

@@ -19,7 +19,12 @@ import (
 	"github.com/xeptore/tidalgram/internal/tidal/types"
 )
 
-func (d *Downloader) mix(ctx context.Context, logger zerolog.Logger, id string) error {
+func (d *Downloader) mix(
+	ctx context.Context,
+	logger zerolog.Logger,
+	id string,
+	onStart func(string) error,
+) error {
 	creds := d.auth.Credentials()
 	mix, err := d.fetchMixMeta(
 		ctx,
@@ -29,6 +34,9 @@ func (d *Downloader) mix(ctx context.Context, logger zerolog.Logger, id string) 
 	)
 	if nil != err {
 		return fmt.Errorf("get mix meta: %w", err)
+	}
+	if err := onStart(mix.Title); err != nil {
+		return fmt.Errorf("report download start: %w", err)
 	}
 
 	tracks, err := d.fetchMixTracks(

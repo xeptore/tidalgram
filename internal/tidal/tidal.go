@@ -82,7 +82,12 @@ var (
 	ErrUnsupportedVideoLinkKind  = downloader.ErrUnsupportedVideoLinkKind
 )
 
-func (c *Client) TryDownloadLink(ctx context.Context, logger zerolog.Logger, link types.Link) error {
+func (c *Client) TryDownloadLink(
+	ctx context.Context,
+	logger zerolog.Logger,
+	link types.Link,
+	onStart func(string) error,
+) error {
 	if !types.ValidMediaID(link.ID) {
 		return errors.New("invalid TIDAL media ID")
 	}
@@ -91,7 +96,7 @@ func (c *Client) TryDownloadLink(ctx context.Context, logger zerolog.Logger, lin
 		ctx,
 		retry.WithMaxRetries(3, retry.NewFibonacci(1*time.Second)),
 		func(ctx context.Context) error {
-			if err := c.downloadLink(ctx, logger, link); nil != err {
+			if err := c.downloadLink(ctx, logger, link, onStart); nil != err {
 				if errors.Is(err, context.Canceled) {
 					return context.Canceled
 				}
@@ -145,7 +150,7 @@ func (c *Client) TryDownloadLink(ctx context.Context, logger zerolog.Logger, lin
 	if nil != err {
 		if errors.Is(err, ErrTokenRefreshed) {
 			// Give it another chance to download the link even when max retries are reached.
-			return c.downloadLink(ctx, logger, link)
+			return c.downloadLink(ctx, logger, link, onStart)
 		}
 
 		// Make all error kinds handled in the retry loop above available to the caller as we want to handle them.
@@ -240,7 +245,12 @@ func ParseLink(l string) (types.Link, error) {
 	return types.Link{Kind: kind, ID: id}, nil
 }
 
-func (c *Client) downloadLink(ctx context.Context, logger zerolog.Logger, link types.Link) error {
+func (c *Client) downloadLink(
+	ctx context.Context,
+	logger zerolog.Logger,
+	link types.Link,
+	onStart func(string) error,
+) error {
 	creds := c.auth.Credentials()
 
 	if creds.ExpiresAt.IsZero() {
@@ -251,7 +261,7 @@ func (c *Client) downloadLink(ctx context.Context, logger zerolog.Logger, link t
 		return ErrTokenRefreshRequired
 	}
 
-	if err := c.dl.Download(ctx, logger, link); nil != err {
+	if err := c.dl.Download(ctx, logger, link, onStart); nil != err {
 		return fmt.Errorf("download link: %w", err)
 	}
 

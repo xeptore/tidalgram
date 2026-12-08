@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/PaulSonOfLars/gotgbot/v2"
 	"github.com/PaulSonOfLars/gotgbot/v2/ext"
@@ -459,10 +460,16 @@ func IsTidalURL(msg string) bool {
 	return true
 }
 
-func extractMessageLinks(msg *gotgbot.Message) []types.Link {
-	out := make([]types.Link, 0, len(msg.Entities))
+type messageLink struct {
+	types.Link
+	text   string
+	entity gotgbot.MessageEntity
+}
 
-	for msgURL := range messageURLs(msg) {
+func extractMessageLinks(msg *gotgbot.Message) []messageLink {
+	out := make([]messageLink, 0, len(msg.Entities))
+
+	for msgURL, entity := range messageURLs(msg) {
 		if !IsTidalURL(msgURL) {
 			continue
 		}
@@ -471,14 +478,14 @@ func extractMessageLinks(msg *gotgbot.Message) []types.Link {
 		if err != nil {
 			continue
 		}
-		out = append(out, link)
+		out = append(out, messageLink{Link: link, text: msgURL, entity: entity})
 	}
 
 	return slices.Clip(out)
 }
 
-func messageURLs(msg *gotgbot.Message) func(yield func(string) bool) {
-	return func(yield func(string) bool) {
+func messageURLs(msg *gotgbot.Message) func(yield func(string, gotgbot.MessageEntity) bool) {
+	return func(yield func(string, gotgbot.MessageEntity) bool) {
 		text := utf16.Encode([]rune(msg.Text))
 		size := int64(len(text))
 		for _, ent := range msg.Entities {
@@ -487,9 +494,41 @@ func messageURLs(msg *gotgbot.Message) func(yield func(string) bool) {
 				continue
 			}
 
-			if !yield(string(utf16.Decode(text[ent.Offset : ent.Offset+ent.Length]))) {
+			if !yield(string(utf16.Decode(text[ent.Offset:ent.Offset+ent.Length])), ent) {
 				return
 			}
 		}
 	}
+}
+
+func (link messageLink) replyParameters(msg *gotgbot.Message) *gotgbot.ReplyParameters {
+	reply := &gotgbot.ReplyParameters{MessageId: msg.MessageId} //nolint:exhaustruct_v5
+	// Telegram limits quotes to 1024 characters.
+	if utf8.RuneCountInString(link.text) > 1024 {
+		return reply
+	}
+
+	reply.Quote = link.text
+	reply.QuotePosition = link.entity.Offset
+	start := link.entity.Offset
+	end := start + link.entity.Length
+	for _, entity := range msg.Entities {
+		switch entity.Type {
+		case "bold", "italic", "underline", "strikethrough", "spoiler", "custom_emoji", "date_time":
+		default:
+			continue
+		}
+
+		overlapStart := max(start, entity.Offset)
+		overlapEnd := min(end, entity.Offset+entity.Length)
+		if overlapStart >= overlapEnd {
+			continue
+		}
+
+		entity.Offset = overlapStart - start
+		entity.Length = overlapEnd - overlapStart
+		reply.QuoteEntities = append(reply.QuoteEntities, entity)
+	}
+
+	return reply
 }

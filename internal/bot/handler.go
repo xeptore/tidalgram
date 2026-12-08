@@ -78,13 +78,16 @@ func NewTidalURLHandler(
 		}
 		chatID := u.EffectiveMessage.Chat.Id
 
-		send := func(ctx context.Context, msg string) error {
-			if _, err := b.SendMessageWithContext(ctx, chatID, msg, sendOpt); err != nil {
-				return fmt.Errorf("send message: %w", err)
-			}
+		sender := func(opts *gotgbot.SendMessageOpts) func(context.Context, string) error {
+			return func(ctx context.Context, msg string) error {
+				if _, err := b.SendMessageWithContext(ctx, chatID, msg, opts); err != nil {
+					return fmt.Errorf("send message: %w", err)
+				}
 
-			return nil
+				return nil
+			}
 		}
+		send := sender(sendOpt)
 
 		jobCtx, release, ok := worker.TryAcquireJob(ctx)
 		if !ok {
@@ -117,6 +120,9 @@ func NewTidalURLHandler(
 		}
 
 		for i, link := range links {
+			send := sender(&gotgbot.SendMessageOpts{ //nolint:exhaustruct_v5
+				ReplyParameters: link.replyParameters(u.EffectiveMessage),
+			})
 			linkLogger := logger.With().
 				Str("link_id", link.ID).
 				Str("link_kind", link.Kind.String()).
@@ -133,14 +139,29 @@ func NewTidalURLHandler(
 				return sendCancellationNotice(jobCtx, send, downloadCanceledMessage(jobCtx))
 			}
 
-			msg := "🚧 Downloading " + link.Kind.String() + " `" + link.ID + "`..."
-			if err := send(jobCtx, msg); err != nil {
-				return err
+			label := link.Kind.String() + " " + link.ID
+			var started bool
+			var noticeErr error
+			onStart := func(title string) error {
+				if started {
+					return noticeErr
+				}
+				started = true
+				if title = strings.TrimSpace(title); title != "" {
+					label = fmt.Sprintf("%s %q (%s)", link.Kind.String(), title, link.ID)
+				}
+
+				noticeErr = send(jobCtx, "🚧 Downloading "+label+"...")
+				return noticeErr
 			}
 
 			downloadStarted := time.Now()
 			linkLogger.Debug().Msg("Downloading TIDAL link")
-			if err := td.TryDownloadLink(jobCtx, linkLogger, link); err != nil {
+			err := td.TryDownloadLink(jobCtx, linkLogger, link.Link, onStart)
+			if noticeErr != nil {
+				return noticeErr
+			}
+			if err != nil {
 				switch {
 				case errors.Is(err, context.DeadlineExceeded):
 					linkLogger.Warn().Dur("elapsed", time.Since(downloadStarted)).Msg("TIDAL download timed out")
@@ -173,11 +194,11 @@ func NewTidalURLHandler(
 
 				linkLogger.Error().Err(err).Dur("elapsed", time.Since(downloadStarted)).Msg("TIDAL download failed")
 
-				return send(jobCtx, "❌ Failed to download "+link.Kind.String()+" `"+link.ID+"`. See logs for details.")
+				return send(jobCtx, "❌ Failed to download "+label+". See logs for details.")
 			}
 
 			linkLogger.Info().Dur("elapsed", time.Since(downloadStarted)).Msg("TIDAL download completed")
-			msg = "📤 Tidal " + link.Kind.String() + " `" + link.ID + "` downloaded. Uploading to Telegram..."
+			msg := "📤 Tidal " + label + " downloaded. Uploading to Telegram..."
 			if err := send(jobCtx, msg); err != nil {
 				return err
 			}
@@ -193,7 +214,7 @@ func NewTidalURLHandler(
 				jobCtx,
 				linkLogger,
 				td.DownloadsDirFs,
-				link,
+				link.Link,
 				notifyEmptyVolume,
 			); err != nil {
 				switch {
@@ -221,7 +242,7 @@ func NewTidalURLHandler(
 			}
 
 			linkLogger.Info().Dur("elapsed", time.Since(uploadStarted)).Msg("Telegram upload completed")
-			msg = "✅ Tidal " + link.Kind.String() + " `" + link.ID + "` was successfully uploaded."
+			msg = "✅ Tidal " + label + " was successfully uploaded."
 			if err := send(jobCtx, msg); err != nil {
 				return err
 			}

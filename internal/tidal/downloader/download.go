@@ -84,18 +84,23 @@ func New(
 	}
 }
 
-func (d *Downloader) Download(ctx context.Context, logger zerolog.Logger, link types.Link) error {
+func (d *Downloader) Download(
+	ctx context.Context,
+	logger zerolog.Logger,
+	link types.Link,
+	onStart func(string) error,
+) error {
 	switch link.Kind {
 	case types.LinkKindArtistCredits:
-		return d.artistCredits(ctx, logger, link.ID)
+		return d.artistCredits(ctx, logger, link.ID, onStart)
 	case types.LinkKindAlbum:
-		return d.album(ctx, logger, link.ID)
+		return d.album(ctx, logger, link.ID, onStart)
 	case types.LinkKindTrack:
-		return d.track(ctx, logger, link.ID)
+		return d.track(ctx, logger, link.ID, onStart)
 	case types.LinkKindMix:
-		return d.mix(ctx, logger, link.ID)
+		return d.mix(ctx, logger, link.ID, onStart)
 	case types.LinkKindPlaylist:
-		return d.playlist(ctx, logger, link.ID)
+		return d.playlist(ctx, logger, link.ID, onStart)
 	case types.LinkKindArtist:
 		return ErrUnsupportedArtistLinkKind
 	case types.LinkKindVideo:

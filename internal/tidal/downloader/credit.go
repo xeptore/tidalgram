@@ -17,7 +17,12 @@ import (
 	"github.com/xeptore/tidalgram/internal/tidal/types"
 )
 
-func (d *Downloader) artistCredits(ctx context.Context, logger zerolog.Logger, id string) error {
+func (d *Downloader) artistCredits(
+	ctx context.Context,
+	logger zerolog.Logger,
+	id string,
+	onStart func(string) error,
+) error {
 	creds := d.auth.Credentials()
 
 	tracks, err := d.fetchArtistCreditsTracks(
@@ -28,6 +33,9 @@ func (d *Downloader) artistCredits(ctx context.Context, logger zerolog.Logger, i
 	)
 	if nil != err {
 		return fmt.Errorf("get artist credits tracks: %w", err)
+	}
+	if err := onStart(""); err != nil {
+		return fmt.Errorf("report download start: %w", err)
 	}
 
 	var (

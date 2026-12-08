@@ -35,7 +35,12 @@ type AlbumTrackMeta struct {
 	Credits      types.TrackCredits
 }
 
-func (d *Downloader) album(ctx context.Context, logger zerolog.Logger, id string) error {
+func (d *Downloader) album(
+	ctx context.Context,
+	logger zerolog.Logger,
+	id string,
+	onStart func(string) error,
+) error {
 	logger.Debug().Msg("Downloading album")
 
 	creds := d.auth.Credentials()
@@ -47,6 +52,9 @@ func (d *Downloader) album(ctx context.Context, logger zerolog.Logger, id string
 	)
 	if nil != err {
 		return fmt.Errorf("get album meta: %w", err)
+	}
+	if err := onStart(album.Title); err != nil {
+		return fmt.Errorf("report download start: %w", err)
 	}
 
 	volumes, err := d.fetchAlbumVolumes(
