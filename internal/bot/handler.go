@@ -152,6 +152,7 @@ func NewTidalURLHandler(
 				}
 
 				noticeErr = send(jobCtx, "🚧 Downloading "+label+"...")
+
 				return noticeErr
 			}
 

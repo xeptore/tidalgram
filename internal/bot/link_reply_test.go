@@ -1,4 +1,4 @@
-package bot
+package bot //nolint:testpackage // Verify the private link extraction and reply parameters without exporting them.
 
 import (
 	"testing"

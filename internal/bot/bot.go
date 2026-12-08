@@ -462,6 +462,7 @@ func IsTidalURL(msg string) bool {
 
 type messageLink struct {
 	types.Link
+
 	text   string
 	entity gotgbot.MessageEntity
 }
