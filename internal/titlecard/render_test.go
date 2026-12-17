@@ -3,6 +3,7 @@ package titlecard //nolint:testpackage // Checks internal margin and canvas cons
 import (
 	"bytes"
 	"image"
+	"image/draw"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -96,13 +97,7 @@ func TestTitleCardSamples(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for y := range size {
-				for x := range size {
-					if gotImage.At(x, y) != wantImage.At(x, y) {
-						t.Fatalf("sample changed at (%d,%d)", x, y)
-					}
-				}
-			}
+			compareCardPixels(t, gotImage, wantImage)
 		})
 	}
 }
@@ -126,6 +121,31 @@ func TestTitleCardFitsLongUnicodeMetadata(t *testing.T) {
 		t.Fatalf("missing optional metadata did not change image: %v", err)
 	}
 	checkCardBounds(t, changed)
+}
+
+func compareCardPixels(t *testing.T, got, want image.Image) {
+	t.Helper()
+	bounds := got.Bounds()
+	if bounds != want.Bounds() {
+		t.Fatalf("sample bounds = %v, want %v", bounds, want.Bounds())
+	}
+
+	// Normalize the PNG decoder's image type so the comparison uses 8-bit channels.
+	gotRGBA := image.NewRGBA(bounds)
+	draw.Draw(gotRGBA, bounds, got, bounds.Min, draw.Src)
+	wantRGBA := image.NewRGBA(bounds)
+	draw.Draw(wantRGBA, bounds, want, bounds.Min, draw.Src)
+	for i, value := range gotRGBA.Pix {
+		expected := wantRGBA.Pix[i]
+		delta := int(value) - int(expected)
+		// Different CPU rasterization paths can round antialiased RGB channels
+		// differently. Allow one 8-bit level and compare alpha exactly.
+		if delta < -1 || delta > 1 || (i%4 == 3 && delta != 0) {
+			x := bounds.Min.X + i%gotRGBA.Stride/4
+			y := bounds.Min.Y + i/gotRGBA.Stride
+			t.Fatalf("sample changed at (%d,%d), channel %d: got %d, want %d", x, y, i%4, value, expected)
+		}
+	}
 }
 
 func checkCardGlyphs(t *testing.T, fonts []*font.Font, text string) {
