@@ -188,6 +188,11 @@ func (d *Downloader) playlist(
 	}
 
 	info := types.StoredPlaylist{
+		Title:      playlist.Title,
+		Creator:    playlist.Creator,
+		CoverID:    playlist.CoverID,
+		TrackCount: playlist.TrackCount,
+		Duration:   playlist.Duration,
 		Caption: fmt.Sprintf(
 			"%s (%d - %d)",
 			playlist.Title,
@@ -305,7 +310,13 @@ func (d *Downloader) fetchPlaylistMeta(
 	}
 
 	var respBody struct {
-		Title       string `json:"title"`
+		Title      string `json:"title"`
+		CoverID    string `json:"squareImage"`
+		TrackCount int    `json:"numberOfTracks"`
+		Duration   int    `json:"duration"`
+		Creator    struct {
+			Name string `json:"name"`
+		} `json:"creator"`
 		Created     string `json:"created"`
 		LastUpdated string `json:"lastUpdated"`
 	}
@@ -325,16 +336,24 @@ func (d *Downloader) fetchPlaylistMeta(
 	}
 
 	return &PlaylistMeta{
-		Title:     respBody.Title,
-		StartYear: createdAt.Year(),
-		EndYear:   lastUpdatedAt.Year(),
+		Title:      respBody.Title,
+		CoverID:    respBody.CoverID,
+		TrackCount: respBody.TrackCount,
+		Duration:   respBody.Duration,
+		Creator:    respBody.Creator.Name,
+		StartYear:  createdAt.Year(),
+		EndYear:    lastUpdatedAt.Year(),
 	}, nil
 }
 
 type PlaylistMeta struct {
-	Title     string
-	StartYear int
-	EndYear   int
+	Creator    string
+	CoverID    string
+	TrackCount int
+	Duration   int
+	Title      string
+	StartYear  int
+	EndYear    int
 }
 
 func (d *Downloader) fetchPlaylistTracks(

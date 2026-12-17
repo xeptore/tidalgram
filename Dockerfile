@@ -28,6 +28,7 @@ RUN <<eot
 eot
 USER nonroot
 COPY --chown=nonroot:nonroot --from=build /home/dev/src/bin/tidalgram /home/nonroot/tidalgram
+COPY --from=build /home/dev/src/internal/titlecard/fonts/*-OFL.txt /usr/share/licenses/tidalgram/
 WORKDIR /home/nonroot
 ENV TZ=UTC
 STOPSIGNAL SIGINT

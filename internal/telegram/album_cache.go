@@ -372,12 +372,7 @@ func (u *Uploader) sendAlbumSlots(ctx context.Context, slots []albumSlot) (tg.Up
 		media[i] = slots[i].media
 	}
 
-	updates, err := message.
-		NewSender(u.client).
-		To(u.peer.InputPeerClass).
-		Clear().
-		Background().
-		Silent().
+	updates, err := u.audioSender(ctx, u.peer).
 		Album(ctx, media[0], media[1:]...)
 	if nil != err {
 		return nil, fmt.Errorf("send album: %w", err)

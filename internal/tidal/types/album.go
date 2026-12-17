@@ -6,6 +6,8 @@ import (
 
 type AlbumMeta struct {
 	Artist       string
+	ArtistNames  string
+	Duration     int
 	Title        string
 	ReleaseDate  time.Time
 	CoverID      string

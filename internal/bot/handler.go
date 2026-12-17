@@ -124,6 +124,7 @@ func NewTidalURLHandler(
 				ReplyParameters: link.replyParameters(u.EffectiveMessage),
 			})
 			linkLogger := logger.With().
+				Int("link_index", i).
 				Str("link_id", link.ID).
 				Str("link_kind", link.Kind.String()).
 				Logger()
@@ -211,8 +212,21 @@ func NewTidalURLHandler(
 			}
 			uploadStarted := time.Now()
 			linkLogger.Debug().Msg("Uploading link to Telegram")
+			headerMeta, artwork, headerErr := td.DownloadHeader(jobCtx, link.Link)
+			if headerErr != nil && jobCtx.Err() == nil {
+				linkLogger.Warn().Err(headerErr).Msg("Could not prepare download header artwork or metadata")
+			}
+			deliveryCtx := up.WithDownloadHeader(jobCtx, linkLogger, b, telegram.DownloadHeader{
+				Link:     link.Link,
+				URL:      link.text,
+				Metadata: headerMeta,
+				Artwork:  artwork,
+				Request:  link.replyParameters(u.EffectiveMessage),
+				ChatID:   chatID,
+				ThreadID: u.EffectiveMessage.MessageThreadId,
+			})
 			if err := up.Upload(
-				jobCtx,
+				deliveryCtx,
 				linkLogger,
 				td.DownloadsDirFs,
 				link.Link,

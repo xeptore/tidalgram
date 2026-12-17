@@ -189,6 +189,7 @@ func (d *Downloader) mix(
 	}
 
 	info := types.StoredMix{
+		CoverURL: mix.CoverURL,
 		Caption:  mix.Title,
 		TrackIDs: lo.Map(tracks, func(t ListTrackMeta, _ int) string { return t.ID }),
 	}
@@ -304,7 +305,9 @@ func (d *Downloader) fetchMixMeta(
 	}
 
 	var body struct {
-		Title *string `json:"title"`
+		Title     *string             `json:"title"`
+		Images    map[string]mixImage `json:"images"`
+		MixImages []mixImage          `json:"mixImages"`
 	}
 	if err := json.Unmarshal(respBytes, &body); nil != err {
 		return nil, fmt.Errorf("decode mix info response: %w", err)
@@ -313,11 +316,36 @@ func (d *Downloader) fetchMixMeta(
 		return nil, fmt.Errorf("unexpected mix info response: %s", string(respBytes))
 	}
 
-	return &MixMeta{Title: *body.Title}, nil
+	var cover mixImage
+	for _, image := range body.Images {
+		cover = largerSquareMixImage(cover, image)
+	}
+	for _, image := range body.MixImages {
+		cover = largerSquareMixImage(cover, image)
+	}
+
+	return &MixMeta{Title: *body.Title, CoverURL: cover.URL}, nil
 }
 
 type MixMeta struct {
-	Title string
+	Title    string
+	CoverURL string
+}
+
+type mixImage struct {
+	URL    string `json:"url"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+}
+
+func largerSquareMixImage(current, candidate mixImage) mixImage {
+	if validCoverURL(candidate.URL) && candidate.Width == candidate.Height && candidate.Width > 0 {
+		if candidate.Width > current.Width || (candidate.Width == current.Width && candidate.URL < current.URL) {
+			return candidate
+		}
+	}
+
+	return current
 }
 
 func (d *Downloader) fetchMixTracks(

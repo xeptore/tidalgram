@@ -49,6 +49,10 @@ func createBuckets(db *bbolt.DB) error {
 			return fmt.Errorf("create uploaded audio bucket: %w", err)
 		}
 
+		if _, err := tx.CreateBucketIfNotExists(uploadedPhotoBucketName); err != nil {
+			return fmt.Errorf("create uploaded photo bucket: %w", err)
+		}
+
 		return nil
 	})
 	if nil != err {

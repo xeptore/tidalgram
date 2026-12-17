@@ -202,6 +202,10 @@ schedule:
 	}
 
 	info := types.StoredAlbum{
+		Artist:         album.ArtistNames,
+		CoverID:        album.CoverID,
+		TrackCount:     album.TotalTracks,
+		Duration:       album.Duration,
 		Title:          album.Title,
 		ReleaseDate:    album.ReleaseDate,
 		VolumeTrackIDs: albumVolumeTrackIDs,
@@ -397,11 +401,13 @@ func (d *Downloader) downloadAlbumMeta(
 		Artist struct {
 			Name string `json:"name"`
 		} `json:"artist"`
-		Title        string `json:"title"`
-		ReleaseDate  string `json:"releaseDate"`
-		CoverID      string `json:"cover"`
-		TotalTracks  int    `json:"numberOfTracks"`
-		TotalVolumes int    `json:"numberOfVolumes"`
+		Artists      []types.TrackArtist `json:"artists"`
+		Duration     int                 `json:"duration"`
+		Title        string              `json:"title"`
+		ReleaseDate  string              `json:"releaseDate"`
+		CoverID      string              `json:"cover"`
+		TotalTracks  int                 `json:"numberOfTracks"`
+		TotalVolumes int                 `json:"numberOfVolumes"`
 	}
 	if err := json.Unmarshal(respBytes, &respBody); nil != err {
 		return nil, fmt.Errorf("decode album info response: %w", err)
@@ -412,8 +418,15 @@ func (d *Downloader) downloadAlbumMeta(
 		return nil, fmt.Errorf("parse album release date: %w", err)
 	}
 
+	artistNames := types.JoinArtists(respBody.Artists)
+	if artistNames == "" {
+		artistNames = respBody.Artist.Name
+	}
+
 	return &types.AlbumMeta{
 		Artist:       respBody.Artist.Name,
+		ArtistNames:  artistNames,
+		Duration:     respBody.Duration,
 		Title:        respBody.Title,
 		ReleaseDate:  releaseDate,
 		CoverID:      respBody.CoverID,

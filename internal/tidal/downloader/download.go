@@ -31,7 +31,7 @@ const (
 	albumItemsCreditsAPIFormat = "https://api.tidal.com/v1/albums/%s/items/credits" //nolint:gosec
 	playlistItemsAPIFormat     = "https://api.tidal.com/v1/playlists/%s/items"
 	mixItemsAPIFormat          = "https://api.tidal.com/v1/mixes/%s/items"
-	coverURLFormat             = "https://resources.tidal.com/images/%s/1280x1280.jpg"
+	coverURLFormat             = "https://resources.tidal.com/images/%s/%dx%d.jpg"
 	pageSize                   = 100
 	artistCreditsPageSize      = 50
 	maxChunkParts              = 10

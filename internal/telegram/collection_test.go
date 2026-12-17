@@ -16,7 +16,10 @@ func TestUploadAlbumNotifiesEachEmptyVolume(t *testing.T) {
 
 	dir := fs.DownloadsDirFrom(t.TempDir())
 	album := dir.Album("123")
-	stored := types.StoredAlbum{Title: "", ReleaseDate: time.Time{}, VolumeTrackIDs: [][]string{nil, {}}}
+	stored := types.StoredAlbum{
+		Title: "", ReleaseDate: time.Time{}, VolumeTrackIDs: [][]string{nil, {}},
+		Artist: "", CoverID: "", TrackCount: 0, Duration: 0,
+	}
 	if err := album.InfoFile.Write(stored); err != nil {
 		t.Fatal(err)
 	}

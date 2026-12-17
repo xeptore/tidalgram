@@ -17,6 +17,36 @@ import (
 	"github.com/xeptore/tidalgram/internal/tidal/types"
 )
 
+const countryCodeParam = "countryCode"
+
+// ArtistCreditsHeader retrieves the artist's name and official square image for a credits request.
+func (d *Downloader) ArtistCreditsHeader(ctx context.Context, id string) (string, []byte, error) {
+	if !types.ValidMediaID(id) {
+		return "", nil, errors.New("invalid TIDAL artist ID")
+	}
+	creds := d.auth.Credentials()
+	query := url.Values{countryCodeParam: {creds.CountryCode}}
+	endpoint := "https://api.tidal.com/v1/artists/" + id + "?" + query.Encode()
+	data, err := d.httpGet(ctx, creds.Token, endpoint)
+	if err != nil {
+		return "", nil, fmt.Errorf("get credits artist: %w", err)
+	}
+	var artist struct {
+		Name    string `json:"name"`
+		Picture string `json:"picture"`
+	}
+	if err := json.Unmarshal(data, &artist); err != nil {
+		return "", nil, fmt.Errorf("decode credits artist: %w", err)
+	}
+	if artist.Picture == "" {
+		return artist.Name, nil, nil
+	}
+
+	cover, err := d.sizedCover(ctx, artist.Picture, 750)
+
+	return artist.Name, cover, err
+}
+
 func (d *Downloader) artistCredits(
 	ctx context.Context,
 	logger zerolog.Logger,
@@ -246,10 +276,10 @@ func (d *Downloader) fetchArtistCreditsPagePath(
 		return "", fmt.Errorf("parse artist credits page url: %w", err)
 	}
 	queryParams := url.Values{
-		"artistId":    []string{id},
-		"countryCode": []string{countryCode},
-		"deviceType":  []string{"BROWSER"},
-		"locale":      []string{"en_US"},
+		"artistId":       []string{id},
+		countryCodeParam: []string{countryCode},
+		"deviceType":     []string{"BROWSER"},
+		"locale":         []string{"en_US"},
 	}
 	reqURL.RawQuery = queryParams.Encode()
 
@@ -317,12 +347,12 @@ func (d *Downloader) artistCreditsTracksPage(
 		Path:   urlPath,
 	}
 	queryParams := url.Values{
-		"artistId":    []string{id},
-		"offset":      []string{strconv.Itoa(page * artistCreditsPageSize)},
-		"limit":       []string{strconv.Itoa(artistCreditsPageSize)},
-		"countryCode": []string{countryCode},
-		"deviceType":  []string{"BROWSER"},
-		"locale":      []string{"en_US"},
+		"artistId":       []string{id},
+		"offset":         []string{strconv.Itoa(page * artistCreditsPageSize)},
+		"limit":          []string{strconv.Itoa(artistCreditsPageSize)},
+		countryCodeParam: []string{countryCode},
+		"deviceType":     []string{"BROWSER"},
+		"locale":         []string{"en_US"},
 	}
 	artistCreditsURL.RawQuery = queryParams.Encode()
 

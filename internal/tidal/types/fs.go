@@ -6,6 +6,7 @@ import (
 )
 
 type StoredMix struct {
+	CoverURL string   `json:"cover_url,omitempty"`
 	Caption  string   `json:"caption"`
 	TrackIDs []string `json:"track_ids"`
 }
@@ -89,11 +90,20 @@ func (t StoredAlbumTrack) UploadFilename() string {
 }
 
 type StoredPlaylist struct {
-	Caption  string   `json:"caption"`
-	TrackIDs []string `json:"track_ids"`
+	Title      string   `json:"title,omitempty"`
+	Creator    string   `json:"creator,omitempty"`
+	CoverID    string   `json:"cover_id,omitempty"`
+	TrackCount int      `json:"track_count,omitempty"`
+	Duration   int      `json:"duration,omitempty"`
+	Caption    string   `json:"caption"`
+	TrackIDs   []string `json:"track_ids"`
 }
 
 type StoredAlbum struct {
+	Artist         string     `json:"artist,omitempty"`
+	CoverID        string     `json:"cover_id,omitempty"`
+	TrackCount     int        `json:"track_count,omitempty"`
+	Duration       int        `json:"duration,omitempty"`
 	Title          string     `json:"title"`
 	ReleaseDate    time.Time  `json:"release_date"`
 	VolumeTrackIDs [][]string `json:"volume_track_ids"`

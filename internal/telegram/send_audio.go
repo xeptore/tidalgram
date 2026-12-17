@@ -32,12 +32,7 @@ func (u *Uploader) SendUploadedDocument(
 	}
 	media := message.Document(input, caption...)
 
-	_, err := message.
-		NewSender(u.client).
-		To(peer.InputPeerClass).
-		Clear().
-		Background().
-		Silent().
+	_, err := u.audioSender(ctx, peer).
 		Media(ctx, media)
 	if nil != err {
 		return fmt.Errorf("send cached telegram document: %w", err)
@@ -133,12 +128,7 @@ func (u *Uploader) UploadAndSend(
 		Performer(types.JoinArtists(track.Info.Artists)).
 		Title(track.Info.Title)
 
-	updates, err := message.
-		NewSender(u.client).
-		To(peer.InputPeerClass).
-		Clear().
-		Background().
-		Silent().
+	updates, err := u.audioSender(ctx, peer).
 		Media(ctx, media)
 	if nil != err {
 		return UploadedDocument{}, fmt.Errorf("send message: %w", err)
