@@ -8,6 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode"
+
+	"github.com/go-text/typesetting/font"
 )
 
 func TestTitleCardSamples(t *testing.T) {
@@ -25,9 +28,45 @@ func TestTitleCardSamples(t *testing.T) {
 			title:  "深夜のレコード棚", //nolint:gosmopolitan // Exercises Japanese glyphs.
 			byline: "Radio Tidalgram", details: "PLAYLIST · 32 tracks",
 		},
+		{
+			name: "german", title: "Über die Brücke bei Nacht", byline: "Jürgen Groß & Die schönen Töne",
+			details: "TRACK · 2025 · 4:18",
+		},
+		{
+			name: "norwegian", title: "Blå kveld på Ørsta", byline: "Sæther & Røed",
+			details: "ALBUM · 2025 · 10 tracks",
+		},
+		{
+			name: "chinese-simplified", title: "雨后的城市", //nolint:gosmopolitan // Exercises Simplified Chinese.
+			byline:  "陈晓月", //nolint:gosmopolitan // Exercises Simplified Chinese.
+			details: "TRACK · 2025 · 3:42",
+		},
+		{
+			name: "chinese-traditional", title: "雨後的城市", //nolint:gosmopolitan // Exercises Traditional Chinese.
+			byline:  "陳曉月", //nolint:gosmopolitan // Exercises Traditional Chinese.
+			details: "ALBUM · 2025 · 8 tracks",
+		},
+		{
+			name: "french", title: "L’été à Saint-Étienne", byline: "Maëlle François",
+			details: "PLAYLIST · 16 tracks",
+		},
+		{
+			name: "polish", title: "Zażółć gęślą jaźń", byline: "Łukasz Dąbrowski",
+			details: "TRACK · 2025 · 3:28",
+		},
+		{
+			name: "vietnamese", title: "Buổi tối ở Đà Nẵng", byline: "Nguyễn Thảo",
+			details: "ALBUM · 2025 · 9 tracks",
+		},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			t.Parallel()
+			fonts, err := loadFonts()
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkCardGlyphs(t, fonts.bold, sample.title)
+			checkCardGlyphs(t, fonts.regular, sample.byline+" "+sample.details)
 			got, err := Render(t.Context(), sample.title, sample.byline, sample.details)
 			if err != nil {
 				t.Fatal(err)
@@ -85,6 +124,22 @@ func TestTitleCardFitsLongUnicodeMetadata(t *testing.T) {
 		t.Fatalf("missing optional metadata did not change image: %v", err)
 	}
 	checkCardBounds(t, changed)
+}
+
+func checkCardGlyphs(t *testing.T, fonts []*font.Font, text string) {
+	t.Helper()
+	faces := make(fontFaces, 0, len(fonts))
+	for _, f := range fonts {
+		faces = append(faces, font.NewFace(f))
+	}
+	for _, r := range text {
+		if unicode.IsSpace(r) {
+			continue
+		}
+		if _, ok := faces.ResolveFace(r).NominalGlyph(r); !ok {
+			t.Errorf("no bundled glyph for %U in %q", r, text)
+		}
+	}
 }
 
 func checkCardBounds(t *testing.T, data []byte) {

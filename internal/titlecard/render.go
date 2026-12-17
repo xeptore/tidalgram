@@ -29,7 +29,7 @@ const (
 	maxBlockHeight = 760
 )
 
-//go:embed fonts/*.ttf
+//go:embed fonts/*.ttf fonts/*.otf
 var fontFiles embed.FS
 
 type fontSet struct {
@@ -52,6 +52,9 @@ var loadFonts = sync.OnceValues(func() (fontSet, error) {
 			return fonts, fmt.Errorf("parse %s: %w", entry.Name(), err)
 		}
 		switch {
+		case entry.Name() == "NunitoSans-VF.ttf":
+			fonts.regular = append([]*font.Font{face.Font}, fonts.regular...)
+			fonts.bold = append([]*font.Font{face.Font}, fonts.bold...)
 		case strings.HasSuffix(entry.Name(), "-Bold.ttf"):
 			fonts.bold = append(fonts.bold, face.Font)
 		case strings.HasSuffix(entry.Name(), "-Regular.ttf"):
