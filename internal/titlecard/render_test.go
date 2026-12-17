@@ -33,7 +33,9 @@ func TestTitleCardSamples(t *testing.T) {
 			details: "TRACK · 2025 · 4:18",
 		},
 		{
-			name: "norwegian", title: "Blå kveld på Ørsta", byline: "Sæther & Røed",
+			name:    "norwegian",
+			title:   "Blå kveld på Ørsta",
+			byline:  "Sæther & Røed", //nolint:misspell // Exercises Norwegian glyphs.
 			details: "ALBUM · 2025 · 10 tracks",
 		},
 		{
