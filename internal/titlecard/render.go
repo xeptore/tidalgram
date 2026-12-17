@@ -29,7 +29,7 @@ const (
 	maxBlockHeight = 760
 )
 
-//go:embed fonts/*.ttf fonts/*.otf
+//go:embed fonts/*.ttf
 var fontFiles embed.FS
 
 type fontSet struct {
