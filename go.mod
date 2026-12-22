@@ -19,7 +19,7 @@ require (
 	github.com/sethvargo/go-retry v0.7.0
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/stretchr/testify v1.12.1
-	github.com/urfave/cli/v3 v3.15.2
+	github.com/urfave/cli/v3 v3.16.0
 	go.etcd.io/bbolt v1.5.1
 	golang.org/x/image v0.49.0
 	golang.org/x/net v0.65.0
