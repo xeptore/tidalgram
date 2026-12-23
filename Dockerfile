@@ -16,7 +16,7 @@ COPY --chown=dev:dev cmd/ ./cmd/
 COPY --chown=dev:dev internal/ ./internal/
 RUN CGO_ENABLED=0 GOARCH=${TARGETARCH} task build
 
-FROM lscr.io/linuxserver/ffmpeg:version-9.0-cli
+FROM lscr.io/linuxserver/ffmpeg:version-9.1-cli
 RUN <<eot
   set -Eeux
   useradd -m -u 1000 nonroot
