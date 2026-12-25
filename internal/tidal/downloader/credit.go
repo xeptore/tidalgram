@@ -6,8 +6,10 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	iofs "io/fs"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/rs/zerolog"
 	"github.com/samber/lo"
@@ -336,15 +338,16 @@ func (d *Downloader) artistCreditsTracksPage(
 	id string,
 	page int,
 ) (ts []ListTrackMeta, rem int, err error) {
-	urlPath, err := url.JoinPath("v1", pagePath)
-	if nil != err {
-		return nil, 0, fmt.Errorf("join artist credits tracks page url path: %w", err)
+	// dataApiPath comes from the remote page. Keep its decoded segments under /v1.
+	relativePath := strings.TrimPrefix(pagePath, "/")
+	if !iofs.ValidPath(relativePath) || relativePath == "." || strings.ContainsAny(relativePath, "\\%") {
+		return nil, 0, errors.New("invalid artist credits tracks page path")
 	}
 
 	artistCreditsURL := url.URL{ //nolint:exhaustruct_v5
 		Scheme: httpsScheme,
 		Host:   "api.tidal.com",
-		Path:   urlPath,
+		Path:   "/v1/" + relativePath,
 	}
 	queryParams := url.Values{
 		"artistId":       []string{id},

@@ -59,7 +59,7 @@ func TestFetchMixMetaArtwork(t *testing.T) {
 			d := Downloader{ //nolint:exhaustruct_v5 // Only the transport is needed.
 				transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 					requests++
-					assert.Equal(t, "https://listen.tidal.com/v1/pages/mix", req.URL.Scheme+"://"+req.URL.Host+req.URL.Path)
+					assert.Equal(t, "https://tidal.com/v1/pages/mix", req.URL.Scheme+"://"+req.URL.Host+req.URL.Path)
 					assert.Equal(t, "123", req.URL.Query().Get("mixId"))
 					assert.Equal(t, "Bearer test-token", req.Header.Get("Authorization"))
 
