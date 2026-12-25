@@ -1,6 +1,7 @@
 package downloader //nolint:testpackage // Exercises mix metadata decoding with an offline transport.
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -8,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/xeptore/tidalgram/internal/cache"
 )
 
 func TestFetchMixMetaArtwork(t *testing.T) {
@@ -76,4 +79,71 @@ func TestFetchMixMetaArtwork(t *testing.T) {
 			assert.Equal(t, 1, requests)
 		})
 	}
+}
+
+func TestMixArtworkFromImageCDN(t *testing.T) {
+	t.Parallel()
+	const address = "https://images.tidal.com/0/ENwLGNwL/example?token=test-signature"
+	c := cache.New()
+	t.Cleanup(c.Close)
+	var requests int
+	d := Downloader{ //nolint:exhaustruct_v5 // Only the transport and cover cache are needed.
+		cache: c,
+		transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			requests++
+			var body string
+			switch req.URL.Host {
+			case "tidal.com":
+				body = `{"rows":[{"modules":[{"mix":{"id":"123","title":"My Mix","images":{
+					"LARGE":{"url":"` + address + `","width":1500,"height":1500}
+				}}}]}]}`
+			case "images.tidal.com":
+				require.Equal(t, address, req.URL.String())
+				require.Empty(t, req.Header.Get("Authorization"))
+				body = "official mix artwork"
+			default:
+				t.Fatalf("unexpected request host %q", req.URL.Host)
+			}
+
+			return &http.Response{ //nolint:exhaustruct_v5 // Mock the API and CDN responses.
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(body)),
+			}, nil
+		}),
+	}
+	meta, err := d.fetchMixMeta(t.Context(), "test-token", "US", "123")
+	require.NoError(t, err)
+	require.Equal(t, address, meta.CoverURL)
+	for range 2 {
+		artwork, err := d.MixCover(t.Context(), meta.CoverURL)
+		require.NoError(t, err)
+		require.Equal(t, "official mix artwork", string(artwork))
+	}
+	assert.Equal(t, 2, requests)
+}
+
+func TestMixCoverRejectsUntrustedHosts(t *testing.T) {
+	t.Parallel()
+	for _, address := range []string{
+		"http://images.tidal.com/0/image",
+		"https://images.tidal.com.example.org/0/image",
+		"https://user@images.tidal.com/0/image",
+	} {
+		assert.False(t, validCoverURL(address))
+	}
+}
+
+func TestMixCoverRedactsSignedURLOnFailure(t *testing.T) {
+	t.Parallel()
+	c := cache.New()
+	t.Cleanup(c.Close)
+	d := Downloader{ //nolint:exhaustruct_v5 // Only the transport and cover cache are needed.
+		cache: c,
+		transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return nil, errors.New("connection failed")
+		}),
+	}
+	_, err := d.MixCover(t.Context(), "https://images.tidal.com/0/image?token=test-signature")
+	require.ErrorContains(t, err, "connection failed")
+	assert.NotContains(t, err.Error(), "test-signature")
 }

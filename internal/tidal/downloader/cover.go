@@ -79,7 +79,11 @@ func (d *Downloader) MixCover(ctx context.Context, address string) ([]byte, erro
 
 func validCoverURL(address string) bool {
 	u, err := url.Parse(address)
-	return err == nil && u.Scheme == "https" && u.Host == "resources.tidal.com" && u.User == nil
+	if err != nil || u.Scheme != "https" || u.User != nil {
+		return false
+	}
+
+	return u.Host == "resources.tidal.com" || u.Host == "images.tidal.com"
 }
 
 // IsPlaceholderCover reports whether the audio thumbnail is the built-in fallback.
@@ -127,6 +131,11 @@ func (d *Downloader) downloadCoverURL(ctx context.Context, coverURL string) ([]b
 	}
 	resp, err := client.Do(req)
 	if nil != err {
+		// Signed mix image URLs carry a token in the query string.
+		if requestErr, ok := errors.AsType[*url.Error](err); ok {
+			err = requestErr.Err
+		}
+
 		return nil, fmt.Errorf("send download cover request: %w", err)
 	}
 	defer func() {
