@@ -50,11 +50,6 @@ func (d *Downloader) fetchCover(
 	return cachedCover, nil
 }
 
-// PlaylistCover uses the playlist's square image, whose largest published size is 1080.
-func (d *Downloader) PlaylistCover(ctx context.Context, coverID string) ([]byte, error) {
-	return d.sizedCover(ctx, coverID, 1080)
-}
-
 func (d *Downloader) sizedCover(ctx context.Context, coverID string, size int) ([]byte, error) {
 	key := fmt.Sprintf("%s:%d", coverID, size)
 	data, err := d.cache.Covers.Fetch(ctx, key, cache.DefaultDownloadedCoverTTL, func() ([]byte, error) {

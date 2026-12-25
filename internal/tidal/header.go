@@ -60,10 +60,7 @@ func (c *Client) DownloadHeader(ctx context.Context, link types.Link) (HeaderMet
 		meta := HeaderMetadata{
 			Title: info.Title, Byline: info.Creator, TrackCount: info.TrackCount, Duration: info.Duration, Year: 0,
 		}
-		if info.CoverID == "" {
-			return meta, nil, nil
-		}
-		cover, err := c.dl.PlaylistCover(ctx, info.CoverID)
+		cover, err := c.dl.PlaylistCover(ctx, link.ID, info.CoverID)
 		if err != nil {
 			return meta, nil, fmt.Errorf("get playlist cover: %w", err)
 		}

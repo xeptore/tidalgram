@@ -19,6 +19,8 @@ import (
 	"github.com/xeptore/tidalgram/internal/tidal/types"
 )
 
+const playlistTitle = "Playlist"
+
 type coverTransport func(*http.Request) (*http.Response, error)
 
 func (f coverTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -46,7 +48,7 @@ func TestDownloadHeaderUsesRequestedResource(t *testing.T) {
 
 	playlist := directory.Playlist("playlist")
 	require.NoError(t, playlist.InfoFile.Write(types.StoredPlaylist{
-		Title: "Playlist", Creator: "Curator", TrackIDs: []string{"12"},
+		Title: playlistTitle, Creator: "Curator", TrackIDs: []string{"12"},
 		CoverID: "playlist-cover", TrackCount: 1, Duration: 203,
 	}))
 
@@ -81,7 +83,7 @@ func TestDownloadHeaderUsesRequestedResource(t *testing.T) {
 		},
 		{
 			link: types.Link{Kind: types.LinkKindPlaylist, ID: "playlist"},
-			meta: HeaderMetadata{Title: "Playlist", Byline: "Curator", TrackCount: 1, Duration: 203},
+			meta: HeaderMetadata{Title: playlistTitle, Byline: "Curator", TrackCount: 1, Duration: 203},
 			art:  "playlist artwork",
 		},
 	} {
@@ -93,4 +95,71 @@ func TestDownloadHeaderUsesRequestedResource(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 1, requests, "use the saved track/album covers and the existing CDN cache for playlist art")
+}
+
+func TestPlaylistHeaderUsesPublishedArtwork(t *testing.T) {
+	t.Parallel()
+	const (
+		page    = "https://tidal.com/playlist/123"
+		artwork = "https://resources.tidal.com/images/official/1080x1080.jpg"
+	)
+	for _, tc := range []struct {
+		name, coverID, imageURL string
+		wantRequests            []string
+	}{
+		{
+			name: "missing squareImage", coverID: "", imageURL: artwork,
+			wantRequests: []string{page, artwork},
+		},
+		{
+			name: "missing CDN variant", coverID: "old", imageURL: artwork,
+			wantRequests: []string{"https://resources.tidal.com/images/old/1080x1080.jpg", page, artwork},
+		},
+		{
+			name: "foreign image", coverID: "", imageURL: "https://example.org/cover.jpg",
+			wantRequests: []string{page},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := fs.DownloadsDirFrom(t.TempDir())
+			require.NoError(t, dir.Playlist("123").InfoFile.Write(types.StoredPlaylist{
+				Title: playlistTitle, CoverID: tc.coverID, TrackIDs: []string{"456"},
+			}))
+			dataCache := cache.New()
+			t.Cleanup(dataCache.Close)
+			var requests []string
+			transport := coverTransport(func(req *http.Request) (*http.Response, error) {
+				assert.Empty(t, req.Header.Get("Authorization"))
+				requests = append(requests, req.URL.String())
+				status := http.StatusOK
+				var body string
+				switch req.URL.String() {
+				case page:
+					body = `<head><meta content="` + tc.imageURL + `" property="og:image"></head>`
+				case artwork:
+					body = "official playlist artwork"
+				default:
+					status = http.StatusNotFound
+				}
+
+				return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})
+			client := Client{DownloadsDirFs: dir, dl: downloader.New(dir, config.Downloader{}, nil, dataCache, transport)}
+			link := types.Link{Kind: types.LinkKindPlaylist, ID: "123"}
+			meta, cover, err := client.DownloadHeader(t.Context(), link)
+			require.Equal(t, playlistTitle, meta.Title)
+			if tc.imageURL == artwork {
+				require.NoError(t, err)
+				require.Equal(t, "official playlist artwork", string(cover))
+				_, cached, err := client.DownloadHeader(t.Context(), link)
+				require.NoError(t, err)
+				require.Equal(t, cover, cached)
+			} else {
+				require.Error(t, err)
+				require.Empty(t, cover)
+			}
+			assert.Equal(t, tc.wantRequests, requests)
+		})
+	}
 }

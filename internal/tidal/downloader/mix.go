@@ -305,26 +305,64 @@ func (d *Downloader) fetchMixMeta(
 	}
 
 	var body struct {
-		Title     *string             `json:"title"`
-		Images    map[string]mixImage `json:"images"`
-		MixImages []mixImage          `json:"mixImages"`
+		mixMetadata
+
+		Rows []struct {
+			Modules []struct {
+				Mix *mixMetadata `json:"mix"`
+			} `json:"modules"`
+		} `json:"rows"`
 	}
-	if err := json.Unmarshal(respBytes, &body); nil != err {
+	if err := json.Unmarshal(respBytes, &body); err != nil {
 		return nil, fmt.Errorf("decode mix info response: %w", err)
 	}
-	if nil == body.Title {
-		return nil, fmt.Errorf("unexpected mix info response: %s", string(respBytes))
+
+	meta := body.mixMetadata
+	for _, row := range body.Rows {
+		for _, module := range row.Modules {
+			mix := module.Mix
+			if mix == nil || (mix.ID != "" && mix.ID != id) {
+				continue
+			}
+			if mix.Title != "" {
+				meta.Title = mix.Title
+			}
+			if cover := mix.coverURL(); cover != "" {
+				return &MixMeta{Title: meta.Title, CoverURL: cover}, nil
+			}
+		}
+	}
+	if meta.Title == "" {
+		return nil, errors.New("mix info response has no title")
+	}
+
+	return &MixMeta{Title: meta.Title, CoverURL: meta.coverURL()}, nil
+}
+
+type mixMetadata struct {
+	ID        string              `json:"id"`
+	Title     string              `json:"title"`
+	Images    map[string]mixImage `json:"images"`
+	MixImages []mixImage          `json:"mixImages"`
+}
+
+func (m mixMetadata) coverURL() string {
+	// Some page responses only supply a URL for LARGE. The header checks
+	// the downloaded image dimensions before sending it to Telegram.
+	large := m.Images["LARGE"]
+	if large.Width == 0 && large.Height == 0 && validCoverURL(large.URL) {
+		return large.URL
 	}
 
 	var cover mixImage
-	for _, image := range body.Images {
+	for _, image := range m.Images {
 		cover = largerSquareMixImage(cover, image)
 	}
-	for _, image := range body.MixImages {
+	for _, image := range m.MixImages {
 		cover = largerSquareMixImage(cover, image)
 	}
 
-	return &MixMeta{Title: *body.Title, CoverURL: cover.URL}, nil
+	return cover.URL
 }
 
 type MixMeta struct {
